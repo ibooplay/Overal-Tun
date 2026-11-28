@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # =====================================================================
-#  Over-Tun v5.0 Ultimate Stealth Pro+ : Iran <-> Kharej Anti-DPI Tunnel
+#  Over-Tun v5.1 Stealth Pro+ : Iran <-> Kharej Anti-DPI & Low-Latency Tunnel
 #  Cloaking : Double-Nginx TLS 1.3 + Random Secret Path + X-Edge-Key Auth
 #             Zero /~!frp signature on wire · Zero Go TLS JA3 fingerprint
 #             Real Let's Encrypt SSL + Multi-Page Decoy Website + Rate Limit
 #             Optional Strict Kharej IP Lock + Live Active-Probe Self-Audit
-#  Engine   : FRP + Yamux Multiplexing (browser-like 2-6 sockets)
+#  Engine   : FRP Low-Pool Parallel Sockets (2-6 browser-like, zero HoL blocking)
 #  Speed    : BBR + FQ + Auto TCP MSS Clamping + MTU Probing + Zero Double-TLS
 #             Zero Autocork + No-Metrics-Save + TLS Session Reuse + RPS + Go GC
 #  Support  : https://t.me/OveralTeam
@@ -594,7 +594,7 @@ do_iplock() {
 stealth_audit() {
   [[ $ROLE == iran ]] || { echo "ERROR: Security audit runs on the IRAN server"; return 1; }
   local pass=0 tot=5
-  echo "=== Over-Tun v5.0 Live Anti-DPI & Active-Probe Audit (\"$(tname $TID)\") ==="
+  echo "=== Over-Tun v5.1 Live Anti-DPI & Active-Probe Audit (\"$(tname $TID)\") ==="
 
   # 1. TLS 1.3 & Real Certificate check
   local tls_out
@@ -645,16 +645,17 @@ stealth_audit() {
     echo "[WARN] 4/5 Secret Header Auth: Not active (requires STEALTH Pro+ mode)"
   fi
 
-  # 5. Low browser-like socket pool + Yamux + BBR check
-  local cc mux nsock
+  # 5. Low browser-like socket pool + Zero-HoL (tcpMux=false) + BBR + MTU Probing=1 check
+  local cc mux mtup nsock
   cc=$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null)
-  mux=$(grep -q '^transport\.tcpMux = true' "$FRP_CONF" && echo on || echo off)
+  mux=$(grep -q '^transport\.tcpMux = false' "$FRP_CONF" && echo off || echo on)
+  mtup=$(sysctl -n net.ipv4.tcp_mtu_probing 2>/dev/null)
   nsock=$(ss -Htn state established "( sport = :$TPORT )" 2>/dev/null | wc -l)
-  if [[ $cc == bbr && $mux == on && $nsock -le 20 ]]; then
-    echo "[PASS] 5/5 Traffic Pattern & Speed: BBR=$cc, Yamux=$mux, active tunnel sockets=$nsock (browser-like)"
+  if [[ $cc == bbr && $mux == off && $mtup == 1 && $nsock -le 20 ]]; then
+    echo "[PASS] 5/5 Traffic Pattern & Speed: BBR=$cc, tcpMux=off (no HoL), MTU-probe=$mtup, sockets=$nsock (browser-like)"
     ((pass++))
   else
-    echo "[WARN] 5/5 Traffic Pattern & Speed: BBR=$cc, Yamux=$mux, active tunnel sockets=$nsock"
+    echo "[WARN] 5/5 Traffic Pattern & Speed: BBR=$cc, tcpMux=$mux, MTU-probe=${mtup:-?}, sockets=$nsock"
   fi
 
   local grade="C"
@@ -672,8 +673,8 @@ stealth_audit() {
 choose_mode() {
   local cur; cur=$(cat $MODE_FILE 2>/dev/null)
   echo -e "\n${CYN}Speed mode:${NC}"
-  echo "  1) Medium   - light CPU/RAM, 2 multiplexed sockets (small/weak servers)"
-  echo "  2) Turbo    - high speed, 4 multiplexed sockets + BBR/FQ + MSS clamp  [recommended]"
+  echo "  1) Medium   - light CPU/RAM, 2 parallel sockets (small/weak servers)"
+  echo "  2) Turbo    - high speed, 4 parallel sockets + BBR/FQ + MSS clamp     [recommended]"
   echo "  3) Advanced - max speed, 6 browser-like sockets + RPS + busy-poll + Go GC"
   [[ -n $cur ]] && echo -e "  current: ${YEL}$cur${NC}"
   read -rp "Choose [2]: " m
@@ -702,7 +703,7 @@ apply_profile() {
   echo -e "${YEL}Applying Hyper-Speed profile: $mode ...${NC}"
   modprobe tcp_bbr 2>/dev/null
   cat > /etc/sysctl.d/99-tunnel.conf <<EOF
-# over-tun v5.0 - speed mode: $mode
+# over-tun v5.1 - speed mode: $mode
 net.core.default_qdisc=fq
 net.ipv4.tcp_congestion_control=bbr
 net.core.rmem_default=$defbuf
@@ -728,7 +729,7 @@ net.core.netdev_max_backlog=$backlog
 net.core.somaxconn=$somax
 net.ipv4.tcp_max_syn_backlog=$somax
 net.ipv4.tcp_fastopen=3
-net.ipv4.tcp_mtu_probing=2
+net.ipv4.tcp_mtu_probing=1
 net.ipv4.ip_local_port_range=1024 65535
 net.ipv4.tcp_keepalive_time=60
 net.ipv4.tcp_keepalive_intvl=10
@@ -980,14 +981,14 @@ gen_iran_config() {
     if [[ $tr == stealth ]]; then
       printf 'bindAddr = "127.0.0.1"\nbindPort = %s\nproxyBindAddr = "0.0.0.0"\n' "$IPORT"
       printf 'auth.method = "token"\nauth.token = "%s"\n' "$token"
-      printf 'transport.maxPoolCount = %s\ntransport.tcpMux = true\ntransport.tcpMuxKeepaliveInterval = 30\ntransport.heartbeatTimeout = 90\n' "$MAXPOOL"
+      printf 'transport.maxPoolCount = %s\ntransport.tcpMux = false\ntransport.heartbeatTimeout = 90\n' "$MAXPOOL"
       printf 'transport.tls.force = false\n'
     else
       printf 'bindAddr = "0.0.0.0"\nbindPort = %s\nproxyBindAddr = "0.0.0.0"\n' "$tport"
       [[ $tr == kcp ]]  && printf 'kcpBindPort = %s\n' "$tport"
       [[ $tr == quic ]] && printf 'quicBindPort = %s\n' "$tport"
       printf 'auth.method = "token"\nauth.token = "%s"\n' "$token"
-      printf 'transport.maxPoolCount = %s\ntransport.tcpMux = true\ntransport.tcpMuxKeepaliveInterval = 30\ntransport.heartbeatTimeout = 90\n' "$MAXPOOL"
+      printf 'transport.maxPoolCount = %s\ntransport.tcpMux = false\ntransport.heartbeatTimeout = 90\n' "$MAXPOOL"
       printf 'transport.tls.force = true\ntransport.tls.certFile = "%s"\ntransport.tls.keyFile = "%s"\n' "$cert_file" "$key_file"
     fi
     printf 'allowPorts = ['
@@ -1042,7 +1043,7 @@ gen_kharej_config() {
   {
     printf 'serverAddr = "%s"\nserverPort = %s\nloginFailExit = false\nuser = "%s"\n' "$srv_addr" "$srv_port" "$KUSER"
     printf 'auth.method = "token"\nauth.token = "%s"\n' "$token"
-    printf 'transport.protocol = "%s"\ntransport.poolCount = %s\ntransport.tcpMux = true\ntransport.tcpMuxKeepaliveInterval = 30\n' "$proto" "$POOL"
+    printf 'transport.protocol = "%s"\ntransport.poolCount = %s\ntransport.tcpMux = false\n' "$proto" "$POOL"
     printf 'transport.dialServerTimeout = 10\ntransport.dialServerKeepalive = 120\n'
     printf 'transport.heartbeatInterval = 30\ntransport.heartbeatTimeout = 90\n'
     if [[ $tr == stealth ]]; then
@@ -1175,18 +1176,18 @@ do_setup_kharej() {
 
 choose_transport() {
   echo -e "\n${CYN}Tunnel method:${NC}"
-  echo "  1) STEALTH Pro+ - Double-Nginx TLS 1.3 + Secret Path/Header + Let's Encrypt + Decoy + Yamux [RECOMMENDED]"
-  echo "  2) TLS          - Direct TCP+TLS (No 0x17 byte) + Yamux + Let's Encrypt"
-  echo "  3) WSS          - Direct WebSocket+TLS + Yamux"
-  echo "  4) QUIC         - UDP + Yamux (great on lossy lines; UDP must be open)"
+  echo "  1) WSS          - WebSocket+TLS, HTTPS-like, low-pool & zero HoL blocking          [RECOMMENDED]"
+  echo "  2) STEALTH Pro+ - Double-Nginx TLS 1.3 + Secret Path/Header + Let's Encrypt + Decoy (Anti-Probe)"
+  echo "  3) TLS          - Direct TCP+TLS (No 0x17 byte) + Let's Encrypt"
+  echo "  4) QUIC         - UDP (great on lossy lines; UDP must be open)"
   echo "  5) KCP          - UDP for extreme packet loss"
   read -rp "Choose [1]: " t
   case ${t:-1} in
-    2) TRANSPORT=tls ;;
-    3) TRANSPORT=wss ;;
+    2) TRANSPORT=stealth ;;
+    3) TRANSPORT=tls ;;
     4) TRANSPORT=quic ;;
     5) TRANSPORT=kcp ;;
-    *) TRANSPORT=stealth ;;
+    *) TRANSPORT=wss ;;
   esac
 }
 
@@ -1452,7 +1453,7 @@ from http.cookies import SimpleCookie
 from urllib.parse import urlparse, parse_qs
 from collections import deque
 
-VERSION = '5.0'
+VERSION = '5.1'
 SUPPORT = 'https://t.me/OveralTeam'
 CONF_DIR = '/etc/overtun'
 CMD = '/usr/local/bin/over-tun'
@@ -2463,7 +2464,7 @@ body.trkh .tbl th:nth-child(n+4),body.trkh #trStats,body.trkh #trDays{display:no
     <div class="ch"><h2>تنظیمات سرور ایران</h2></div>
     <div class="mgrid">
      <div class="mbox"><div class="lbl">نام تانل</div><input class="inp" id="wName" maxlength="24" placeholder="مثلاً ابراهیم"><div class="mh">برای شناختن تانل؛ مثلاً اسم مشتری یا سرور خارج</div></div>
-     <div class="mbox wide"><div class="lbl">روش تانل</div><div class="seg" id="wMethod"><button data-v="stealth" class="on">Stealth Pro+ (Double-Nginx)</button><button data-v="tls">TLS</button><button data-v="wss">WSS</button><button data-v="quic">QUIC</button><button data-v="kcp">KCP</button></div><div class="mh" id="wMethodH">Stealth Pro+: ضد Active Probing کامل (Double-Nginx + مسیر و هدر مخفی تصادفی + Let's Encrypt TLS 1.3 + سایت پوششی واقعی + Yamux)</div></div>
+     <div class="mbox wide"><div class="lbl">روش تانل</div><div class="seg" id="wMethod"><button data-v="wss" class="on">WSS (پیشنهادی)</button><button data-v="stealth">Stealth Pro+ (Double-Nginx)</button><button data-v="tls">TLS</button><button data-v="quic">QUIC</button><button data-v="kcp">KCP</button></div><div class="mh" id="wMethodH">WSS (پیشنهادی): WebSocket+TLS با الگوی کم‌اتصال و بدون فریز دسته‌جمعی؛ سازگار با اکثر شبکه‌های ایران</div></div>
      <div class="mbox nomode"><div class="lbl">حالت سرعت</div><div class="seg" id="wMode"><button data-v="medium">Medium</button><button data-v="turbo" class="on">Turbo</button><button data-v="advanced">Advanced</button></div><div class="mh">Advanced برای سرورهای ۲ هسته به بالا</div></div>
      <div class="mbox"><div class="lbl">پورت تانل</div><input class="inp num" id="wTport" value="443" inputmode="numeric"><div class="mh">۴۴۳ طبیعی‌ترین پورت است</div></div>
      <div class="mbox"><div class="lbl">پورت‌های سرویس (با کاما)</div><input class="inp num" id="wPorts" placeholder="2022,2053"><div class="mh">پورت اینباندهای x-ui روی سرور خارج</div></div>
@@ -2762,7 +2763,7 @@ async function resetTraffic(){if(!await ask('همه آمار مصرف پورت�
 let CFG=null,ROLEPICK='',SEL=null,NEWMODE=false;
 function segBind(id,cb){document.querySelectorAll('#'+id+' button').forEach(b=>b.onclick=()=>{if(cb&&cb(b.dataset.v)===false)return;document.querySelectorAll('#'+id+' button').forEach(x=>x.classList.toggle('on',x==b))})}
 const segVal=id=>(document.querySelector('#'+id+' button.on')||{}).dataset?.v;
-const MH={stealth:"Stealth Pro+: ضد Active Probing کامل (Double-Nginx + مسیر و هدر مخفی تصادفی + Let's Encrypt TLS 1.3 + سایت پوششی واقعی + Yamux)",tls:'TLS: TCP+TLS استاندارد (بدون بایت اول FRP) + Yamux؛ با Let\'s Encrypt بسیار سریع و امن',wss:'WSS: WebSocket+TLS مستقیم با Yamux',quic:'QUIC: روی UDP با گواهی معتبر؛ مناسب خطوط پرنوسان',kcp:'KCP: روی UDP برای خطوط با پکت‌لاس شدید'};
+const MH={wss:'WSS (پیشنهادی): WebSocket+TLS با الگوی کم‌اتصال و بدون فریز دسته‌جمعی؛ سازگار با اکثر شبکه‌های ایران',stealth:"Stealth Pro+: ضد Active Probing کامل (Double-Nginx + مسیر و هدر مخفی تصادفی + Let's Encrypt TLS 1.3 + سایت پوششی واقعی)",tls:'TLS: TCP+TLS استاندارد (بدون بایت اول FRP) و کمترین تاخیر؛ با Let\'s Encrypt بسیار سریع و امن',quic:'QUIC: روی UDP با گواهی معتبر؛ مناسب خطوط پرنوسان',kcp:'KCP: روی UDP برای خطوط با پکت‌لاس شدید'};
 segBind('wMethod',v=>{$('wMethodH').textContent=MH[v];if(v=='stealth')document.querySelectorAll('#wCert button').forEach(b=>b.classList.toggle('on',b.dataset.v=='le'))});segBind('wMode');segBind('kMode');segBind('wCert',v=>{if(segVal('wMethod')=='stealth'&&v=='self'){toast('در حالت Stealth فقط گواهی معتبر Let\'s Encrypt مجاز است');return false}});
 segBind('segMode',v=>{if(CFG&&v!=CFG.mode)act('mode',[v],'حالت سرعت همه تانل‌ها '+MODEN[v]+' شود؟ تانل‌ها حدود ۱ ثانیه قطع و وصل می‌شوند.');return false});
 segBind('segMethod',v=>{const t=curT();if(t&&v!=t.transport)act('method',[v],'روش تانل «'+t.name+'» '+v.toUpperCase()+' شود؟');return false});
@@ -3117,8 +3118,11 @@ migrate_conf() {
   pool_for_mode "$mode"
   for id in $(list_tunnels); do
     use_tunnel $id; ch=0
-    if grep -q '^transport\.tcpMux = false' $FRP_CONF; then
-      sed -i 's/^transport\.tcpMux = false$/transport.tcpMux = true\ntransport.tcpMuxKeepaliveInterval = 30/' $FRP_CONF; ch=1
+    if grep -q '^transport\.tcpMux = true' $FRP_CONF; then
+      sed -i 's/^transport\.tcpMux = true$/transport.tcpMux = false/' $FRP_CONF; ch=1
+    fi
+    if grep -q '^transport\.tcpMuxKeepaliveInterval' $FRP_CONF; then
+      sed -i '/^transport\.tcpMuxKeepaliveInterval/d' $FRP_CONF; ch=1
     fi
     if grep -qE '^transport\.poolCount = (20|60|150)$' $FRP_CONF; then
       sed -i "s/^transport\.poolCount = .*/transport.poolCount = $POOL/" $FRP_CONF; ch=1
@@ -3138,7 +3142,7 @@ migrate_conf() {
     if [[ -f $SVC_FILE ]] && ! grep -q '^IPAccounting=yes' $SVC_FILE; then
       sed -i 's/^LimitNOFILE=1048576$/LimitNOFILE=1048576\nIPAccounting=yes/' $SVC_FILE; systemctl daemon-reload; ch=1
     fi
-    [[ $ch == 1 ]] && systemctl restart $SVC_NAME && echo "OK: tunnel $(tname $id) upgraded to v5.0"
+    [[ $ch == 1 ]] && systemctl restart $SVC_NAME && echo "OK: tunnel $(tname $id) upgraded to v5.1"
   done
   use_tunnel $keep
   (( $(n_tunnels) > 0 )) && apply_profile "$mode" >/dev/null
@@ -3309,7 +3313,7 @@ show_header() {
   local GOLD='\033[38;5;178m' DIM='\033[2m' TG='\033[38;5;39m' id n
   clear
   echo -e "${GOLD}╔══════════════════════════════════════════════════════════╗${NC}"
-  echo -e "${GOLD}║       Over-Tun v5.0 Stealth Pro+   -   Overal-Team       ║${NC}"
+  echo -e "${GOLD}║       Over-Tun v5.1 Stealth Pro+   -   Overal-Team       ║${NC}"
   echo -e "${GOLD}║  Double-Nginx TLS1.3 · Secret Path/Key · IP Lock · BBR   ║${NC}"
   echo -e "${GOLD}╚══════════════════════════════════════════════════════════╝${NC}"
   echo -e "${TG}  ✈ Support (Telegram): $SUPPORT_URL${NC}"
@@ -3326,7 +3330,7 @@ show_menu() {
   local G='\033[38;5;178m' B='\033[1m'
   echo
   echo -e "${G}${B} ── TUNNELS ──────────────────────────────────────────────${NC}"
-  echo "   1) New tunnel  - IRAN server   (Stealth Pro+ Double-Nginx)"
+  echo "   1) New tunnel  - IRAN server   (WSS / Stealth Pro+ / TLS / QUIC)"
   echo "   2) New tunnel  - KHAREJ server"
   echo "   3) Tunnels list / status / logs"
   echo "   4) Show connection code (Iran)"
