@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =====================================================================
-#  Over-Tun v10.3 Spoof Pro Studio : Dedicated Anti-DPI & Spoof Architecture
+#  Over-Tun v6.0 Spoof Pro Studio : Dedicated Anti-DPI & Spoof Architecture
 #  Spoof 1  : Built-in NFQUEUE DPI Spoof Shield (Fake TLS ClientHello +
 #             Short TTL / BadSum + SNI Fragmentation, zero speed loss)
 #  Spoof 2  : FakeTCP Raw-Socket Tunnel (udp2raw + KCP + AES-128-CBC)
@@ -384,7 +384,7 @@ write_deploy_engine() {
   cat > /usr/local/bin/overtun-deploy.py <<'DEPLOYEOF'
 #!/usr/bin/env python3
 """
-Over-Tun v10.3 Zero-Touch Dual-Server SSH Auto-Deploy Engine
+Over-Tun v6.0 Zero-Touch Dual-Server SSH Auto-Deploy Engine
 Configures BOTH Iran and Kharej servers automatically from one server.
 Security: SSH password is read from a 0600 /run tmpfs file which is immediately unlinked,
 passed to OpenSSH exclusively via an ephemeral 0700 SSH_ASKPASS helper + env var,
@@ -784,7 +784,7 @@ def _arch_tag(u):
     return {'x86_64': 'amd64', 'aarch64': 'arm64', 'arm64': 'arm64', 'armv7l': 'arm', 'armv6l': 'arm'}.get(u, '')
 
 def sync_files_to_remote(ssh, local_arch, remote_arch, need_raw, iran_is_remote):
-    log('[STEP 2/6] Syncing Over-Tun v10.3 engine & binaries between Iran and Kharej...')
+    log('[STEP 2/6] Syncing Over-Tun v6.0 engine & binaries between Iran and Kharej...')
     ok, msg = ssh.scp_put(CMD, '/usr/local/bin/over-tun', timeout=60)
     if not ok:
         log(f'ERROR: Failed to upload over-tun to remote server: {msg}')
@@ -881,7 +881,7 @@ def run_deploy(cfg):
         log('ERROR: openssh-client could not be installed'); return 1
 
     log('================================================================')
-    log('  Over-Tun v10.3 — Zero-Touch Dual-Server Auto-Deploy')
+    log('  Over-Tun v6.0 — Zero-Touch Dual-Server Auto-Deploy')
     log(f'  Local: {local_role.upper()} | Remote: {("KHAREJ" if local_role=="iran" else "IRAN")} ({remote_ip}:{ssh_port})')
     log('================================================================')
 
@@ -1040,7 +1040,7 @@ write_spoof_daemon() {
   cat > /usr/local/bin/overtun-spoof.py <<'SPOOFEOF'
 #!/usr/bin/env python3
 """
-Over-Tun v10.3 Built-in Anti-DPI Packet Spoof Shield
+Over-Tun v6.0 Built-in Anti-DPI Packet Spoof Shield
 Intercepts ONLY outgoing TLS ClientHello packets (first 5 packets of each tunnel flow via NFQUEUE)
 1) Injects a Fake TLS ClientHello with whitelisted decoy SNI + low TTL + optional Bad TCP Checksum
 2) Splits the real TLS ClientHello right inside the SNI hostname into 2 valid TCP segments
@@ -1246,7 +1246,7 @@ def main():
         except OSError:
             pass
 
-    print(f"[OK] Over-Tun DPI Spoof Shield v10.3 started: queue=#{qnum} mode={mode} decoy_sni={sni} ttl={ttl} badsum={badsum} fail_open=ON", flush=True)
+    print(f"[OK] Over-Tun DPI Spoof Shield v6.0 started: queue=#{qnum} mode={mode} decoy_sni={sni} ttl={ttl} badsum={badsum} fail_open=ON", flush=True)
     flush_stats(True)
     nl.settimeout(3.0)
     last_log_t = 0.0
@@ -1369,7 +1369,7 @@ do_spoof() {   # do_spoof <on|off|status|test> [mode] [sni] [ttl] [badsum] [port
         echo "DPI Spoof Shield is OFF"
       fi ;;
     test)
-      echo "=== Over-Tun v10.3 Spoof Pro Live Diagnostics ==="
+      echo "=== Over-Tun v6.0 Spoof Pro Live Diagnostics ==="
       local ok=0
       if command -v iptables >/dev/null 2>&1; then
         echo "[PASS] 1/5 iptables available ($(iptables --version | head -1))"; ((ok++))
@@ -1453,7 +1453,7 @@ EOF
         journalctl -u overtun-spoof -n 8 --no-pager; return 1
       fi ;;
     probe)
-      echo "=== Over-Tun v10.3 Live Packet Injection Probe ==="
+      echo "=== Over-Tun v6.0 Live Packet Injection Probe ==="
       if ! systemctl is-active --quiet overtun-spoof 2>/dev/null; then
         echo "ERROR: DPI Spoof Shield is OFF. Enable it first, then run Live Probe."
         return 1
@@ -1600,7 +1600,7 @@ EOF
 
 ensure_nginx_global_tune() {
   {
-    echo "# Over-Tun v10.3 safe global tuning"
+    echo "# Over-Tun v6.0 safe global tuning"
     echo "limit_req_zone \$binary_remote_addr zone=overtun_probe:10m rate=60r/s;"
     if ! grep -Eq '^\s*ssl_session_cache\s+' /etc/nginx/nginx.conf 2>/dev/null; then
       echo "ssl_session_cache shared:OVERTUN_SSL:20m;"
@@ -1891,7 +1891,7 @@ do_iplock() {
 stealth_audit() {
   [[ $ROLE == iran ]] || { echo "ERROR: Security audit runs on the IRAN server"; return 1; }
   local pass=0 tot=5
-  echo "=== Over-Tun v10.3 Live Anti-DPI & Active-Probe Audit (\"$(tname $TID)\") ==="
+  echo "=== Over-Tun v6.0 Live Anti-DPI & Active-Probe Audit (\"$(tname $TID)\") ==="
 
   if [[ $TRANSPORT == faketcp ]]; then
     echo "[PASS] 1/5 Transport: FakeTCP Raw-Socket Spoofing (udp2raw + AES-128-CBC + MD5)"
@@ -2018,7 +2018,7 @@ apply_profile() {
   echo -e "${YEL}Applying Hyper-Speed profile: $mode ...${NC}"
   modprobe tcp_bbr 2>/dev/null
   cat > /etc/sysctl.d/99-tunnel.conf <<EOF
-# over-tun v10.3 - speed mode: $mode
+# over-tun v6.0 - speed mode: $mode
 net.core.default_qdisc=fq
 net.ipv4.tcp_congestion_control=bbr
 net.core.rmem_default=$defbuf
@@ -2913,7 +2913,7 @@ spoof_center_menu() {
   while true; do
     clear
     echo -e "${GOLD}╔══════════════════════════════════════════════════════════╗${NC}"
-    echo -e "${GOLD}║       Over-Tun v10.3 — DEDICATED SPOOF PRO STUDIO         ║${NC}"
+    echo -e "${GOLD}║       Over-Tun v6.0 — DEDICATED SPOOF PRO STUDIO         ║${NC}"
     echo -e "${GOLD}║     FakeTCP / ICMP Raw Tunnels  +  DPI Spoof Shield      ║${NC}"
     echo -e "${GOLD}╚══════════════════════════════════════════════════════════╝${NC}"
     spst=$(systemctl is-active overtun-spoof 2>/dev/null || echo inactive)
@@ -2993,7 +2993,7 @@ auto_deploy_menu() {
   local GOLD='\033[38;5;178m' r_ch lrole local_ip ir_ip kh_ip ssh_port ssh_user ssh_pass m_ch method tport ports udp dom sh_ch auto_sh sec_f
   clear
   echo -e "${GOLD}╔══════════════════════════════════════════════════════════╗${NC}"
-  echo -e "${GOLD}║     Over-Tun v10.3 — ZERO-TOUCH DUAL-SERVER DEPLOY        ║${NC}"
+  echo -e "${GOLD}║     Over-Tun v6.0 — ZERO-TOUCH DUAL-SERVER DEPLOY        ║${NC}"
   echo -e "${GOLD}║   Give IP + SSH Password -> Auto-Tunnel Iran & Kharej    ║${NC}"
   echo -e "${GOLD}╚══════════════════════════════════════════════════════════╝${NC}"
   write_deploy_engine
@@ -3057,7 +3057,7 @@ smart_tunnel_menu() {
   local GOLD='\033[38;5;178m' B='\033[1m' r_ch rl cat_ch cat ir_ip kh_ip dom local_ip peer_ip
   clear
   echo -e "${GOLD}╔══════════════════════════════════════════════════════════╗${NC}"
-  echo -e "${GOLD}║       Over-Tun v10.3 — SMART TUNNEL AUTO-ADVISOR          ║${NC}"
+  echo -e "${GOLD}║       Over-Tun v6.0 — SMART TUNNEL AUTO-ADVISOR          ║${NC}"
   echo -e "${GOLD}║    Live Route Diagnostics · Auto-Select · 1-Click Build  ║${NC}"
   echo -e "${GOLD}╚══════════════════════════════════════════════════════════╝${NC}"
   local_ip=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.*src \([0-9.]*\).*/\1/p')
@@ -3322,7 +3322,7 @@ from http.cookies import SimpleCookie
 from urllib.parse import urlparse, parse_qs
 from collections import deque
 
-VERSION = '10.3'
+VERSION = 'v6.0'
 SUPPORT = 'https://t.me/OveralTeam'
 CONF_DIR = '/etc/overtun'
 CMD = '/usr/local/bin/over-tun'
@@ -4829,7 +4829,7 @@ body.trkh .tbl th:nth-child(n+4),body.trkh #trStats,body.trkh #trDays{display:no
 .hlpb code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;padding:1px 5px;border-radius:6px;background:rgba(0,0,0,.28);color:var(--g1);direction:ltr;unicode-bidi:isolate}
 :root[data-theme=light] .hlpb code{background:rgba(166,124,27,.12);color:var(--g3)}
 @keyframes hlpIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
-/* smart tunnel studio (v9.7 clean pro) */
+/* smart tunnel studio (v6.0 clean pro) */
 .sm-topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:18px 22px}
 .sm-tleft{display:flex;align-items:center;gap:14px;min-width:0}
 .sm-tleft .orb{width:46px;height:46px}
@@ -5821,7 +5821,7 @@ function runAudit(){act('audit',[])}
 function ipLockAuto(){act('iplock',['auto'],'مسیر تانل فقط روی IP سرورهای خارج فعلی قفل شود؟ (سرور خارج جدید را بعداً می‌توانید دستی اضافه کنید)')}
 function ipLockSet(){const v=$('ipLockIn').value.replace(/\s+/g,'');if(!v){toast('حداقل یک IP وارد کنید');return}act('iplock-set',[v],'مسیر تانل فقط برای IPهای واردشده باز باشد؟')}
 function ipLockOff(){act('iplock',['off'],'قفل IP برداشته شود؟ (محافظت مسیر و هدر مخفی همچنان فعال می‌ماند)')}
-/* ---------- dedicated spoof pro studio (v7.0) ---------- */
+/* ---------- dedicated spoof pro studio (v6.0) ---------- */
 let SP=null,SPSEL=null,SPNEW=false,SPTAB='tuns',SPLOG_RAW='',SPLOG_DPI='',SP_DIRTY=false,SH_DIRTY=false;
 segBind('swRaw');segBind('swCiph');segBind('swAuth');segBind('swMode');segBind('skMode');
 segBind('seRaw',()=>{SP_DIRTY=true});segBind('seCiph',()=>{SP_DIRTY=true});segBind('seAuth',()=>{SP_DIRTY=true});
@@ -6008,7 +6008,7 @@ async function logout(){try{await post('api/logout')}catch(e){}location.href='lo
 
 
 
-/* ---------- dual-server zero-touch SSH auto-deploy (v9.0) ---------- */
+/* ---------- dual-server zero-touch SSH auto-deploy (v6.0) ---------- */
 document.querySelectorAll('#smSubTabs button').forEach(b=>b.onclick=()=>smSubTab(b.dataset.smt));
 function smSubTab(k){
  document.querySelectorAll('#smSubTabs button').forEach(b=>b.classList.toggle('on',b.dataset.smt==k));
@@ -6096,7 +6096,7 @@ function sendSmartToDual(){
  toast('تنظیمات برنده به نصب دوطرفه منتقل شد — رمز SSH را بزنید و شروع کنید 🚀');
 }
 
-/* ---------- smart tunnel advisor (v8.5) ---------- */
+/* ---------- smart tunnel advisor (v6.0) ---------- */
 let SM_HW=null,SM_DATA=null,SM_PICK=null,SM_CREATED=null,SM_PENDING_SHIELD=null;
 segBind('smRole',v=>{syncSmartRole(v)});
 segBind('smCat');
@@ -6623,7 +6623,7 @@ migrate_conf() {
     fi
     if [[ $ch == 1 ]]; then
       systemctl daemon-reload
-      systemctl restart $SVC_NAME && echo "OK: tunnel $(tname $id) upgraded to v10.3"
+      systemctl restart $SVC_NAME && echo "OK: tunnel $(tname $id) upgraded to v6.0"
     fi
   done
   use_tunnel $keep
@@ -6834,7 +6834,7 @@ show_header() {
   local GOLD='\033[38;5;178m' DIM='\033[2m' TG='\033[38;5;39m' id n sp
   clear
   echo -e "${GOLD}╔══════════════════════════════════════════════════════════╗${NC}"
-  echo -e "${GOLD}║     Over-Tun v10.3 Spoof Pro Studio     - Overal-Team     ║${NC}"
+  echo -e "${GOLD}║     Over-Tun v6.0 Spoof Pro Studio     - Overal-Team     ║${NC}"
   echo -e "${GOLD}║  FakeTCP · DPI Spoof Shield · Double-Nginx · High-Load   ║${NC}"
   echo -e "${GOLD}╚══════════════════════════════════════════════════════════╝${NC}"
   echo -e "${TG}  ✈ Support (Telegram): $SUPPORT_URL${NC}"
