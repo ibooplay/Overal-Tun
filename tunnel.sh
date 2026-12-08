@@ -4440,6 +4440,74 @@ def stats(since):
 
 # ---------------------------------------------------------------- pages
 LOGIN_HTML = r'''<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Over-Tun · Sign in</title><link rel="icon" href="__FAV__">
+<style>
+.lgm{display:block;width:62%;height:78%;background:currentColor;-webkit-mask:url(__LOGO__) center/contain no-repeat;mask:url(__LOGO__) center/contain no-repeat}
+:root{--bg:#07070a;--card:rgba(20,18,14,.82);--bd:rgba(212,175,55,.20);--tx:#f4ecd6;--mu:#a59a80;--in:#0c0b09;
+--g1:#f7e08a;--g2:#d4af37;--g3:#a67c1b;--bad:#f87171;--sh:0 30px 80px rgba(0,0,0,.6),0 0 60px rgba(212,175,55,.10)}
+:root[data-theme=light]{--bg:#faf7ef;--card:rgba(255,255,255,.9);--bd:rgba(166,124,27,.22);--tx:#2b2416;--mu:#85795f;--in:#fffdf8;
+--g1:#e6c35c;--g2:#b8860b;--g3:#8a6410;--sh:0 30px 70px rgba(120,90,20,.16),0 0 50px rgba(212,175,55,.12)}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%}
+body{background:radial-gradient(900px 500px at 80% -10%,rgba(212,175,55,.20),transparent 60%),radial-gradient(800px 500px at 0% 110%,rgba(212,175,55,.12),transparent 60%),var(--bg);
+color:var(--tx);font:14px/1.7 Vazirmatn,"IRANSansX",Tahoma,system-ui,sans-serif;display:grid;place-items:center;padding:16px;min-height:100vh}
+.box{width:100%;max-width:400px;background:var(--card);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid var(--bd);border-radius:26px;box-shadow:var(--sh);padding:34px 28px;position:relative;overflow:hidden}
+.box::before{content:"";position:absolute;inset:0 0 auto 0;height:2px;background:linear-gradient(90deg,transparent,var(--g1),var(--g2),transparent)}
+.logo{width:66px;height:66px;margin:0 auto 16px;border-radius:20px;display:grid;place-items:center;color:#1a1406;
+background:linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g3));box-shadow:0 10px 30px rgba(212,175,55,.45),inset 0 1px 0 rgba(255,255,255,.5);animation:float 4s ease-in-out infinite}
+@keyframes float{50%{transform:translateY(-4px)}}
+h1{font-size:24px;text-align:center;margin:0;font-weight:900;letter-spacing:.5px;direction:ltr;background:linear-gradient(135deg,var(--g1),var(--g2) 50%,var(--g3));-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{text-align:center;color:var(--mu);font-size:12.5px;margin:2px 0 24px;letter-spacing:2px;direction:ltr}
+label{display:block;font-size:12.5px;color:var(--mu);margin:14px 0 7px}
+input{font:inherit;width:100%;background:var(--in);color:var(--tx);border:1px solid var(--bd);border-radius:14px;padding:12px 14px;outline:none;direction:ltr;text-align:left;transition:border-color .2s,box-shadow .2s}
+input:focus{border-color:var(--g2);box-shadow:0 0 0 4px rgba(212,175,55,.15)}
+button{font:inherit;width:100%;margin-top:24px;border:0;border-radius:14px;padding:13px;font-weight:900;cursor:pointer;color:#1a1406;
+background:linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g3));box-shadow:0 10px 26px rgba(212,175,55,.35);transition:transform .1s,filter .2s}
+button:hover{filter:brightness(1.07)}button:active{transform:scale(.98)}button:disabled{opacity:.6;cursor:wait}
+.err{min-height:24px;margin-top:14px;color:var(--bad);font-size:12.5px;text-align:center}
+.foot{text-align:center;color:var(--mu);font-size:11px;margin-top:6px;direction:ltr;letter-spacing:1px}
+
+.orbs{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
+.orbs i{position:absolute;border-radius:50%;filter:blur(70px);opacity:.6;animation:drift 24s ease-in-out infinite alternate}
+.orbs i:nth-child(1){width:480px;height:480px;top:-120px;right:-60px;background:radial-gradient(circle,#d4af37,transparent 70%)}
+.orbs i:nth-child(2){width:440px;height:440px;bottom:-150px;left:-100px;background:radial-gradient(circle,#b8860b,transparent 70%);animation-duration:30s}
+.orbs i:nth-child(3){width:320px;height:320px;top:45%;left:45%;background:radial-gradient(circle,#f7e08a,transparent 70%);opacity:.3;animation-duration:36s}
+@keyframes drift{0%{transform:translate(0,0) scale(1)}50%{transform:translate(50px,30px) scale(1.1)}100%{transform:translate(-40px,60px) scale(.95)}}
+body{background:var(--bg)}
+.box{background:linear-gradient(145deg,rgba(255,255,255,.09),rgba(255,255,255,.025));border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(26px) saturate(160%);-webkit-backdrop-filter:blur(26px) saturate(160%);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 30px 80px rgba(0,0,0,.55)}
+:root[data-theme=light] .box{background:linear-gradient(145deg,rgba(255,255,255,.75),rgba(255,255,255,.4));border-color:rgba(255,255,255,.8);box-shadow:inset 0 1px 0 #fff,0 30px 70px rgba(140,100,20,.16)}
+input{background:rgba(0,0,0,.28);border-color:rgba(255,255,255,.12)}:root[data-theme=light] input{background:rgba(255,255,255,.6);border-color:rgba(166,124,27,.2)}
+button{position:relative;overflow:hidden;color:#1a1406;border:1px solid rgba(255,240,190,.55);
+ background:linear-gradient(180deg,rgba(255,255,255,.35),rgba(255,255,255,0) 48%),linear-gradient(135deg,#fbe9a2,#e6c35c 30%,#d4af37 55%,#a67c1b);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.75),inset 0 -3px 8px rgba(120,80,0,.35),0 10px 28px rgba(212,175,55,.4);transition:transform .18s,filter .2s,box-shadow .25s}
+button:hover{transform:translateY(-2px);box-shadow:inset 0 1px 0 rgba(255,255,255,.8),inset 0 -3px 8px rgba(120,80,0,.35),0 16px 36px rgba(212,175,55,.55)}
+button::before{content:"";position:absolute;top:0;bottom:0;left:-75%;width:45%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.7),transparent);transform:skewX(-20deg);transition:left .7s}
+button:hover::before{left:130%}
+</style></head><body>
+<div class="orbs"><i></i><i></i><i></i></div>
+<form class="box" id="f" autocomplete="on">
+ <div class="logo"><i class="lgm"></i></div>
+ <h1>Over-Tun</h1><div class="sub">OVERAL-TEAM</div>
+ <label for="u">نام کاربری</label><input id="u" name="username" autocomplete="username" required>
+ <label for="p">رمز عبور</label><input id="p" name="password" type="password" autocomplete="current-password" required>
+ <button id="b" type="submit">ورود به پنل</button>
+ <div class="err" id="e"></div>
+ <div class="foot">secure tunnel panel</div>
+</form>
+<script>
+let th=null;try{th=localStorage.getItem('ot-theme')}catch(e){}
+document.documentElement.dataset.theme=th||'dark';
+const $=id=>document.getElementById(id);$('u').focus();
+$('f').onsubmit=async ev=>{ev.preventDefault();$('b').disabled=true;$('e').textContent='';
+ try{const r=await fetch('api/login',{method:'POST',headers:{'X-Req':'1','Content-Type':'application/json'},body:JSON.stringify({user:$('u').value.trim(),pass:$('p').value})});
+  const d=await r.json().catch(()=>({}));
+  if(r.ok){location.href='./';return}
+  if(r.status==429)$('e').textContent='به دلیل تلاش‌های ناموفق، ورود تا '+Math.ceil((d.wait||600)/60)+' دقیقه قفل است.';
+  else $('e').textContent='نام کاربری یا رمز اشتباه است'+(d.left!=null?' ('+d.left+' تلاش باقی‌مانده)':'');
+ }catch(e){$('e').textContent='ارتباط با سرور برقرار نشد'}
+ $('b').disabled=false;$('p').value='';$('p').focus()};
+</script></body></html>'''
+HTML = r'''<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Over-Tun · Control Studio</title><link rel="icon" href="__FAV__">
 <style>
 .lgm{display:block;width:62%;height:78%;background:currentColor;-webkit-mask:url(__LOGO__) center/contain no-repeat;mask:url(__LOGO__) center/contain no-repeat}
@@ -5065,12 +5133,12 @@ body.trkh .tbl th:nth-child(n+4),body.trkh #trStats,body.trkh #trDays{display:no
     </div>
     <div class="bw-pair">
      <div class="bw-col">
-      <div class="bl"><i style="background:var(--dl)"></i><span id="dlL">دریافت (Download)</span></div>
-      <div class="bv num" style="color:var(--dl)"><span id="dlV">0</span> <span style="font-size:14px;font-weight:700" id="dlU">Mbps</span></div>
+      <div class="bl"><i style="background:var(--dl)"></i><span id="liveDlL">دریافت (Download)</span></div>
+      <div class="bv num" style="color:var(--dl)"><span id="liveDlV">0</span> <span style="font-size:14px;font-weight:700" id="liveDlU">Mbps</span></div>
      </div>
      <div class="bw-col">
-      <div class="bl"><i style="background:var(--ul)"></i><span id="ulL">ارسال (Upload)</span></div>
-      <div class="bv num" style="color:var(--ul)"><span id="ulV">0</span> <span style="font-size:14px;font-weight:700" id="ulU">Mbps</span></div>
+      <div class="bl"><i style="background:var(--ul)"></i><span id="liveUlL">ارسال (Upload)</span></div>
+      <div class="bv num" style="color:var(--ul)"><span id="liveUlV">0</span> <span style="font-size:14px;font-weight:700" id="liveUlU">Mbps</span></div>
      </div>
     </div>
     <div class="lcard-foot">
@@ -5933,8 +6001,10 @@ function render(d){
  $('kRs').textContent=d.restarts;$('kDown').textContent=fd(d.total_down);
 
  const last=HIST[HIST.length-1]||[0,0,0];
- const[dn,du]=bits(last[1]);$('dlV').textContent=du=='bps'?dn.toFixed(0):nfix(dn);$('dlU').textContent=du;
- const[un,uu]=bits(last[2]);$('ulV').textContent=uu=='bps'?un.toFixed(0):nfix(un);$('ulU').textContent=uu;
+ const[dn,du]=bits(last[1]);$('liveDlV').textContent=du=='bps'?dn.toFixed(0):nfix(dn);$('liveDlU').textContent=du;
+ const[un,uu]=bits(last[2]);$('liveUlV').textContent=uu=='bps'?un.toFixed(0):nfix(un);$('liveUlU').textContent=uu;
+ $('liveDlL').textContent=d.src=='tunnel'?'دریافت تانل (Download)':'دریافت سرور (Download)';
+ $('liveUlL').textContent=d.src=='tunnel'?'ارسال تانل (Upload)':'ارسال سرور (Upload)';
  const tIn=(d.led_in||0)+(d.led_out||0)>0?d.led_in:d.rx_total;
  const tOut=(d.led_in||0)+(d.led_out||0)>0?d.led_out:d.tx_total;
  $('totXfer').textContent=fB((tIn||0)+(tOut||0));
@@ -5944,7 +6014,7 @@ function render(d){
  const rp=d.mem_total?d.mem_used/d.mem_total*100:0;tween('ram',rp,v=>$('ramV').textContent=v.toFixed(0));$('ramU').textContent='%';arc('ram',rp/100,rp>70);$('ramS').innerHTML=`<span class="num">${fB(d.mem_used)} / ${fB(d.mem_total)}</span>`;
  let pk=[0,0];HIST.forEach(x=>{pk[0]=Math.max(pk[0],x[1]);pk[1]=Math.max(pk[1],x[2])});
  const scale=d.link_mbps>0?d.link_mbps*1e6:Math.max(niceMax(Math.max(...pk)*1.1),10e6);
- [['dl',1,0],['ul',2,1]].forEach(([k,i,j])=>{arc(k,last[i]/scale,false);$(k+'S').innerHTML='پیک: '+`<span class="num">${bitsStr(pk[j])}</span>`});
+ [['dl',1,0],['ul',2,1]].forEach(([k,i,j])=>{tween(k,last[i],v=>{const[n,u]=bits(v);$(k+'V').textContent=u=='bps'?n.toFixed(0):nfix(n);$(k+'U').textContent=u});arc(k,last[i]/scale,false);$(k+'S').innerHTML='پیک: '+`<span class="num">${bitsStr(pk[j])}</span>`});
 
  $('dEv').innerHTML=evHtml(d.events.slice(0,7));
  const lv2=LAT.map(x=>x[1]).filter(v=>v!=null);$('pingAvg').textContent=lv2.length?'avg '+(lv2.reduce((a,b)=>a+b,0)/lv2.length).toFixed(1)+' ms':'';
