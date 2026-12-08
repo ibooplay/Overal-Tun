@@ -4415,6 +4415,9 @@ def stats(since):
         hist = [[h[0], *_fake_bw(h[0], h[1], h[2])] for h in hist]
         lat = [[h[0], _fake_ping(h[0], h[1])] for h in lat]
         latt = {k: _fake_ping(now, v) for k, v in latt.items()}
+    with LOCK:
+        led_in = sum(int(v.get('in') or 0) for v in LEDGER['ports'].values())
+        led_out = sum(int(v.get('out') or 0) for v in LEDGER['ports'].values())
     tl = []
     for t in ts:
         st = S['tun'].get(t['id']) or {}
@@ -4422,7 +4425,8 @@ def stats(since):
         tl.append({'id': t['id'], 'name': t['name'], 'role': t['role'], 'transport': t['transport'], 'tport': t['tport'],
                    'ports': t['ports'], 'peer': t['peer'] or (tun[0] if tun else ''), 'up': bool(st.get('up')),
                    'active': bool(st.get('active')), 'since': st.get('since', now), 'users': sum(pp.values()),
-                   'lat': latt.get(t['id']), 'peers': sorted(set(tun)) if t['role'] == 'iran' else []})
+                   'lat': latt.get(t['id']), 'peers': sorted(set(tun)) if t['role'] == 'iran' else [],
+                   'rawmode': t.get('rawmode', '')})
     f = tl[0] if tl else {}
     return {'installed': bool(ts), 'role': role(), 'mode': cur_mode(), 'transport': f.get('transport', ''), 'tport': f.get('tport', 0),
             'peer': f.get('peer', ''), 'up': bool(S['up']), 'active': any(x['active'] for x in tl), 'ports': per,
@@ -4430,538 +4434,701 @@ def stats(since):
             'restarts': restarts, 'up_for': (now - S['up_since']) if S['up'] else 0, 'total_down': down,
             'hist': hist, 'lat': lat, 'cpu': S['cpu'], 'cores': os.cpu_count() or 1, 'load': (open('/proc/loadavg').read().split()[:3] if os.path.exists('/proc/loadavg') else ['0','0','0']),
             'mem_total': mi.get('MemTotal', 0), 'mem_used': mi.get('MemTotal', 0) - mi.get('MemAvailable', 0),
-            'rx_total': rx, 'tx_total': tx, 'link_mbps': LINK_MBPS, 'events': ev, 'iface': IFACE, 'now': now, 'version': VERSION,
+            'rx_total': rx, 'tx_total': tx, 'led_in': led_in, 'led_out': led_out, 'local_ip': _local_ipv4(),
+            'link_mbps': LINK_MBPS, 'events': ev, 'iface': IFACE, 'now': now, 'version': VERSION,
             'src': S.get('src', 'nic'), 'users': USERS[0]}
 
 # ---------------------------------------------------------------- pages
 LOGIN_HTML = r'''<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Over-Tun · Sign in</title><link rel="icon" href="__FAV__">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Over-Tun · Control Studio</title><link rel="icon" href="__FAV__">
 <style>
 .lgm{display:block;width:62%;height:78%;background:currentColor;-webkit-mask:url(__LOGO__) center/contain no-repeat;mask:url(__LOGO__) center/contain no-repeat}
-:root{--bg:#07070a;--card:rgba(20,18,14,.82);--bd:rgba(212,175,55,.20);--tx:#f4ecd6;--mu:#a59a80;--in:#0c0b09;
---g1:#f7e08a;--g2:#d4af37;--g3:#a67c1b;--bad:#f87171;--sh:0 30px 80px rgba(0,0,0,.6),0 0 60px rgba(212,175,55,.10)}
-:root[data-theme=light]{--bg:#faf7ef;--card:rgba(255,255,255,.9);--bd:rgba(166,124,27,.22);--tx:#2b2416;--mu:#85795f;--in:#fffdf8;
---g1:#e6c35c;--g2:#b8860b;--g3:#8a6410;--sh:0 30px 70px rgba(120,90,20,.16),0 0 50px rgba(212,175,55,.12)}
-*{box-sizing:border-box}html,body{margin:0;min-height:100%}
-body{background:radial-gradient(900px 500px at 80% -10%,rgba(212,175,55,.20),transparent 60%),radial-gradient(800px 500px at 0% 110%,rgba(212,175,55,.12),transparent 60%),var(--bg);
-color:var(--tx);font:14px/1.7 Vazirmatn,"IRANSansX",Tahoma,system-ui,sans-serif;display:grid;place-items:center;padding:16px;min-height:100vh}
-.box{width:100%;max-width:400px;background:var(--card);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid var(--bd);border-radius:26px;box-shadow:var(--sh);padding:34px 28px;position:relative;overflow:hidden}
-.box::before{content:"";position:absolute;inset:0 0 auto 0;height:2px;background:linear-gradient(90deg,transparent,var(--g1),var(--g2),transparent)}
-.logo{width:66px;height:66px;margin:0 auto 16px;border-radius:20px;display:grid;place-items:center;color:#1a1406;
-background:linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g3));box-shadow:0 10px 30px rgba(212,175,55,.45),inset 0 1px 0 rgba(255,255,255,.5);animation:float 4s ease-in-out infinite}
-@keyframes float{50%{transform:translateY(-4px)}}
-h1{font-size:24px;text-align:center;margin:0;font-weight:900;letter-spacing:.5px;direction:ltr;background:linear-gradient(135deg,var(--g1),var(--g2) 50%,var(--g3));-webkit-background-clip:text;background-clip:text;color:transparent}
-.sub{text-align:center;color:var(--mu);font-size:12.5px;margin:2px 0 24px;letter-spacing:2px;direction:ltr}
-label{display:block;font-size:12.5px;color:var(--mu);margin:14px 0 7px}
-input{font:inherit;width:100%;background:var(--in);color:var(--tx);border:1px solid var(--bd);border-radius:14px;padding:12px 14px;outline:none;direction:ltr;text-align:left;transition:border-color .2s,box-shadow .2s}
-input:focus{border-color:var(--g2);box-shadow:0 0 0 4px rgba(212,175,55,.15)}
-button{font:inherit;width:100%;margin-top:24px;border:0;border-radius:14px;padding:13px;font-weight:900;cursor:pointer;color:#1a1406;
-background:linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g3));box-shadow:0 10px 26px rgba(212,175,55,.35);transition:transform .1s,filter .2s}
-button:hover{filter:brightness(1.07)}button:active{transform:scale(.98)}button:disabled{opacity:.6;cursor:wait}
-.err{min-height:24px;margin-top:14px;color:var(--bad);font-size:12.5px;text-align:center}
-.foot{text-align:center;color:var(--mu);font-size:11px;margin-top:6px;direction:ltr;letter-spacing:1px}
-
-.orbs{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
-.orbs i{position:absolute;border-radius:50%;filter:blur(70px);opacity:.6;animation:drift 24s ease-in-out infinite alternate}
-.orbs i:nth-child(1){width:480px;height:480px;top:-120px;right:-60px;background:radial-gradient(circle,#d4af37,transparent 70%)}
-.orbs i:nth-child(2){width:440px;height:440px;bottom:-150px;left:-100px;background:radial-gradient(circle,#b8860b,transparent 70%);animation-duration:30s}
-.orbs i:nth-child(3){width:320px;height:320px;top:45%;left:45%;background:radial-gradient(circle,#f7e08a,transparent 70%);opacity:.3;animation-duration:36s}
-@keyframes drift{0%{transform:translate(0,0) scale(1)}50%{transform:translate(50px,30px) scale(1.1)}100%{transform:translate(-40px,60px) scale(.95)}}
-body{background:var(--bg)}
-.box{background:linear-gradient(145deg,rgba(255,255,255,.09),rgba(255,255,255,.025));border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(26px) saturate(160%);-webkit-backdrop-filter:blur(26px) saturate(160%);
- box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 30px 80px rgba(0,0,0,.55)}
-:root[data-theme=light] .box{background:linear-gradient(145deg,rgba(255,255,255,.75),rgba(255,255,255,.4));border-color:rgba(255,255,255,.8);box-shadow:inset 0 1px 0 #fff,0 30px 70px rgba(140,100,20,.16)}
-input{background:rgba(0,0,0,.28);border-color:rgba(255,255,255,.12)}:root[data-theme=light] input{background:rgba(255,255,255,.6);border-color:rgba(166,124,27,.2)}
-button{position:relative;overflow:hidden;color:#1a1406;border:1px solid rgba(255,240,190,.55);
- background:linear-gradient(180deg,rgba(255,255,255,.35),rgba(255,255,255,0) 48%),linear-gradient(135deg,#fbe9a2,#e6c35c 30%,#d4af37 55%,#a67c1b);
- box-shadow:inset 0 1px 0 rgba(255,255,255,.75),inset 0 -3px 8px rgba(120,80,0,.35),0 10px 28px rgba(212,175,55,.4);transition:transform .18s,filter .2s,box-shadow .25s}
-button:hover{transform:translateY(-2px);box-shadow:inset 0 1px 0 rgba(255,255,255,.8),inset 0 -3px 8px rgba(120,80,0,.35),0 16px 36px rgba(212,175,55,.55)}
-button::before{content:"";position:absolute;top:0;bottom:0;left:-75%;width:45%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.7),transparent);transform:skewX(-20deg);transition:left .7s}
-button:hover::before{left:130%}
-</style></head><body>
-<div class="orbs"><i></i><i></i><i></i></div>
-<form class="box" id="f" autocomplete="on">
- <div class="logo"><i class="lgm"></i></div>
- <h1>Over-Tun</h1><div class="sub">OVERAL-TEAM</div>
- <label for="u">نام کاربری</label><input id="u" name="username" autocomplete="username" required>
- <label for="p">رمز عبور</label><input id="p" name="password" type="password" autocomplete="current-password" required>
- <button id="b" type="submit">ورود به پنل</button>
- <div class="err" id="e"></div>
- <div class="foot">secure tunnel panel</div>
-</form>
-<script>
-let th=null;try{th=localStorage.getItem('ot-theme')}catch(e){}
-document.documentElement.dataset.theme=th||'dark';
-const $=id=>document.getElementById(id);$('u').focus();
-$('f').onsubmit=async ev=>{ev.preventDefault();$('b').disabled=true;$('e').textContent='';
- try{const r=await fetch('api/login',{method:'POST',headers:{'X-Req':'1','Content-Type':'application/json'},body:JSON.stringify({user:$('u').value.trim(),pass:$('p').value})});
-  const d=await r.json().catch(()=>({}));
-  if(r.ok){location.href='./';return}
-  if(r.status==429)$('e').textContent='به دلیل تلاش‌های ناموفق، ورود تا '+Math.ceil((d.wait||600)/60)+' دقیقه قفل است.';
-  else $('e').textContent='نام کاربری یا رمز اشتباه است'+(d.left!=null?' ('+d.left+' تلاش باقی‌مانده)':'');
- }catch(e){$('e').textContent='ارتباط با سرور برقرار نشد'}
- $('b').disabled=false;$('p').value='';$('p').focus()};
-</script></body></html>'''
-HTML = r'''<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Over-Tun</title><link rel="icon" href="__FAV__">
-<style>
-.lgm{display:block;width:62%;height:78%;background:currentColor;-webkit-mask:url(__LOGO__) center/contain no-repeat;mask:url(__LOGO__) center/contain no-repeat}
-:root{--bg:#07070a;--side:rgba(12,11,8,.86);--card:rgba(20,18,14,.74);--card2:rgba(30,27,20,.6);--in:#0c0b09;
---bd:rgba(212,175,55,.15);--bd2:rgba(212,175,55,.34);--tx:#f4ecd6;--mu:#a59a80;--mu2:#6f6754;--track:rgba(212,175,55,.10);
---g1:#f7e08a;--g2:#d4af37;--g3:#a67c1b;--ok:#34d399;--bad:#f87171;--warn:#fbbf24;--dl:#f2c94c;--ul:#c9d3e3;
---sh:0 0 0 1px rgba(212,175,55,.04),0 14px 40px rgba(0,0,0,.5),0 0 40px rgba(212,175,55,.05);--glowc:rgba(212,175,55,.55);--onG:#1a1406;
---bgimg:radial-gradient(1100px 600px at 90% -10%,rgba(212,175,55,.17),transparent 60%),radial-gradient(900px 600px at -10% 110%,rgba(212,175,55,.10),transparent 60%)}
-:root[data-theme=light]{--bg:#f8f4ea;--side:rgba(255,253,247,.9);--card:rgba(255,255,255,.82);--card2:rgba(250,245,232,.8);--in:#fffdf8;
---bd:rgba(166,124,27,.16);--bd2:rgba(166,124,27,.40);--tx:#2b2416;--mu:#85795f;--mu2:#b3a88e;--track:rgba(166,124,27,.10);
---g1:#e6c35c;--g2:#b8860b;--g3:#8a6410;--dl:#c99a1e;--ul:#5f6f8a;--sh:0 1px 0 rgba(255,255,255,.8) inset,0 12px 34px rgba(120,90,20,.10);--glowc:rgba(184,134,11,.35);
---bgimg:radial-gradient(1100px 600px at 90% -10%,rgba(230,195,92,.30),transparent 60%),radial-gradient(900px 600px at -10% 110%,rgba(230,195,92,.18),transparent 60%)}
-*{box-sizing:border-box}html,body{margin:0}
-body{background:var(--bgimg),var(--bg);background-attachment:fixed;color:var(--tx);font:14px/1.7 Vazirmatn,"IRANSansX",Tahoma,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;min-height:100vh}
+:root{
+ --bg:#07080b;--bg2:#0b0d12;--side:#0b0c10;--card:#111319;--card2:#161922;--in:#090b0f;
+ --bd:rgba(255,255,255,.075);--bd2:rgba(212,175,55,.32);--edge:rgba(247,224,138,.45);
+ --tx:#f3efe4;--mu:#8f96a3;--mu2:#59606e;--track:rgba(255,255,255,.05);
+ --g1:#f7e08a;--g2:#d4af37;--g3:#a67c1b;--glowc:rgba(212,175,55,.38);--onG:#171204;
+ --ok:#22c55e;--okbg:rgba(34,197,94,.12);--okbd:rgba(34,197,94,.32);
+ --bad:#ef4444;--badbg:rgba(239,68,68,.12);--badbd:rgba(239,68,68,.32);
+ --warn:#f59e0b;--warnbg:rgba(245,158,11,.12);
+ --dl:#38bdf8;--ul:#a855f7;--dlbg:rgba(56,189,248,.14);--ulbg:rgba(168,85,247,.14);
+ --sh:0 16px 40px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.04)
+}
+:root[data-theme=light]{
+ --bg:#f4f2ec;--bg2:#ebe7dc;--side:#fcfbf7;--card:#ffffff;--card2:#f7f4ec;--in:#f3efe6;
+ --bd:rgba(28,24,16,.09);--bd2:rgba(180,130,18,.35);--edge:rgba(180,130,18,.45);
+ --tx:#1c1912;--mu:#6e6859;--mu2:#a39b88;--track:rgba(28,24,16,.06);
+ --g1:#e5c158;--g2:#b8860b;--g3:#855f08;--glowc:rgba(184,134,11,.25);--onG:#ffffff;
+ --ok:#16a34a;--okbg:rgba(22,163,74,.10);--okbd:rgba(22,163,74,.28);
+ --bad:#dc2626;--badbg:rgba(220,38,38,.10);--badbd:rgba(220,38,38,.28);
+ --warn:#d97706;--warnbg:rgba(217,119,6,.10);
+ --dl:#0284c7;--ul:#7c3aed;--dlbg:rgba(2,132,199,.10);--ulbg:rgba(124,58,237,.10);
+ --sh:0 10px 30px rgba(45,35,10,.07),inset 0 1px 0 #ffffff
+}
+*{box-sizing:border-box}html,body{margin:0;padding:0}
+body{
+ background:
+  radial-gradient(900px 460px at 85% -8%,rgba(212,175,55,.09),transparent 62%),
+  radial-gradient(760px 440px at 8% 108%,rgba(56,189,248,.06),transparent 62%),
+  var(--bg);
+ background-attachment:fixed;color:var(--tx);
+ font:13.5px/1.65 Vazirmatn,"IRANSansX",Tahoma,system-ui,-apple-system,"Segoe UI",sans-serif;
+ -webkit-font-smoothing:antialiased;min-height:100vh;overflow-x:hidden
+}
 .num{font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate}
-.gt{background:linear-gradient(135deg,var(--g1),var(--g2) 50%,var(--g3));-webkit-background-clip:text;background-clip:text;color:transparent}
-.app{display:grid;grid-template-columns:250px 1fr;min-height:100vh}
-/* sidebar */
-.side{position:sticky;top:0;height:100vh;background:var(--side);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-inline-end:1px solid var(--bd);display:flex;flex-direction:column;padding:22px 16px}
-.brand{display:flex;align-items:center;gap:12px;padding:4px 8px 22px;border-bottom:1px solid var(--bd);margin-bottom:16px}
-.logo{flex:none;width:46px;height:46px;border-radius:14px;display:grid;place-items:center;color:var(--onG);background:linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g3));box-shadow:0 8px 24px var(--glowc),inset 0 1px 0 rgba(255,255,255,.5)}
-.bname{font-size:20px;font-weight:900;letter-spacing:.4px;direction:ltr;text-align:right;line-height:1.1}
-.bteam{font-size:10.5px;color:var(--mu);letter-spacing:2.4px;direction:ltr;text-align:right;margin-top:3px}
-nav.menu{display:flex;flex-direction:column;gap:4px}
-nav.menu a{display:flex;align-items:center;gap:12px;padding:11px 14px;border-radius:13px;color:var(--mu);text-decoration:none;font-weight:700;position:relative;transition:background .2s,color .2s}
-nav.menu a svg{flex:none;opacity:.85}
+.gt{background:linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g3));-webkit-background-clip:text;background-clip:text;color:transparent}
+
+/* ================= APP SHELL ================= */
+.app{display:grid;grid-template-columns:256px minmax(0,1fr);min-height:100vh}
+
+/* ================= SIDEBAR ================= */
+.side{
+ position:sticky;top:0;height:100vh;background:var(--side);
+ border-inline-end:1px solid var(--bd);display:flex;flex-direction:column;
+ padding:18px 14px 14px;z-index:20;overflow-y:auto;scrollbar-width:thin
+}
+.brand{display:flex;align-items:center;gap:12px;padding:4px 6px 16px;border-bottom:1px solid var(--bd);margin-bottom:12px}
+.logo{
+ flex:none;width:42px;height:42px;border-radius:13px;display:grid;place-items:center;color:#171204;
+ background:linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g3));
+ box-shadow:0 6px 20px var(--glowc),inset 0 1px 0 rgba(255,255,255,.55)
+}
+.bname{font-size:18.5px;font-weight:900;letter-spacing:.3px;direction:ltr;text-align:right;line-height:1.1}
+.bteam{font-size:10px;color:var(--mu);letter-spacing:2px;direction:ltr;text-align:right;margin-top:3px;display:flex;align-items:center;gap:6px}
+.vpill{font-size:10px;padding:1px 7px;border-radius:99px;background:rgba(212,175,55,.14);color:var(--g1);border:1px solid var(--bd2);font-weight:800;letter-spacing:0}
+:root[data-theme=light] .vpill{color:var(--g3)}
+
+.nav-grp{margin-bottom:12px}
+.nav-glbl{font-size:10.5px;font-weight:800;color:var(--mu2);letter-spacing:1.1px;padding:4px 10px 6px;text-transform:uppercase}
+nav.menu{display:flex;flex-direction:column;gap:3px}
+nav.menu a{
+ display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:12px;
+ color:var(--mu);text-decoration:none;font-weight:700;font-size:13px;
+ border:1px solid transparent;position:relative;transition:background .18s,color .18s,border-color .18s
+}
+nav.menu a svg{flex:none;width:18px;height:18px;opacity:.82}
 nav.menu a:hover{color:var(--tx);background:var(--track)}
-nav.menu a.on{color:var(--g1);background:linear-gradient(270deg,rgba(212,175,55,.20),rgba(212,175,55,.02))}
-:root[data-theme=light] nav.menu a.on{color:var(--g3)}
-nav.menu a.on::before{content:"";position:absolute;inset-inline-start:-16px;top:9px;bottom:9px;width:3px;border-radius:3px;background:linear-gradient(var(--g1),var(--g3));box-shadow:0 0 12px var(--glowc)}
-.side-foot{margin-top:auto;padding:14px;border:1px solid var(--bd);border-radius:16px;background:var(--card2);font-size:12px}
-.side-foot .row{display:flex;justify-content:space-between;gap:8px;color:var(--mu)}
-.side-foot b{color:var(--tx)}
-/* main */
-.main{min-width:0;padding:22px 26px 40px}
-.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
-.ptitle{font-size:22px;font-weight:900;margin:0}.psub{color:var(--mu);font-size:12.5px}
-.tools{display:flex;gap:8px;align-items:center}
-.pill{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:99px;border:1px solid var(--bd);background:var(--card);font-size:12.5px;font-weight:700;white-space:nowrap}
-.dot{width:9px;height:9px;border-radius:50%;background:var(--mu2);flex:none}
-.dot.ok{background:var(--ok);box-shadow:0 0 10px var(--ok)}.dot.bad{background:var(--bad);box-shadow:0 0 10px var(--bad)}.dot.idle{background:var(--warn);box-shadow:0 0 10px var(--warn)}
-button,.btn{font:inherit;cursor:pointer;border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:12px;padding:8px 14px;white-space:nowrap;transition:transform .1s,border-color .2s,filter .2s,background .2s}
-button:hover{border-color:var(--bd2)}button:active{transform:scale(.97)}button:disabled{opacity:.55;cursor:wait}
-.gold{border:0;color:var(--onG);font-weight:800;background:linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g3));box-shadow:0 6px 18px rgba(212,175,55,.30)}
-:root[data-theme=light] .gold{color:#fff}
-.gold:hover{filter:brightness(1.08)}
-.danger{border-color:rgba(248,113,113,.4);color:var(--bad);background:rgba(248,113,113,.08)}
-.icon{display:grid;place-items:center;padding:8px 10px}
-.page{display:none;flex-direction:column;gap:18px;animation:fade .35s ease}
+nav.menu a.on{
+ color:var(--tx);background:linear-gradient(270deg,rgba(212,175,55,.16),rgba(212,175,55,.04));
+ border-color:var(--bd2);box-shadow:inset 0 1px 0 rgba(255,255,255,.05)
+}
+nav.menu a.on svg{color:var(--g2);opacity:1}
+nav.menu a.on::before{
+ content:"";position:absolute;inset-inline-start:-14px;top:8px;bottom:8px;width:3px;
+ border-radius:3px;background:linear-gradient(var(--g1),var(--g2));box-shadow:0 0 10px var(--glowc)
+}
+.nbadge{margin-inline-start:auto;font-size:10.5px;padding:1px 7px;border-radius:99px;background:var(--card2);border:1px solid var(--bd);color:var(--mu);font-weight:800}
+nav.menu a.on .nbadge{border-color:var(--bd2);color:var(--g1)}
+:root[data-theme=light] nav.menu a.on .nbadge{color:var(--g3)}
+
+.side-bot{margin-top:auto;display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--bd)}
+.support{
+ display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:13px;text-decoration:none;color:var(--tx);
+ background:rgba(42,171,238,.09);border:1px solid rgba(42,171,238,.26);transition:border-color .2s,background .2s
+}
+.support:hover{background:rgba(42,171,238,.15);border-color:rgba(42,171,238,.55)}
+.tgi{flex:none;width:32px;height:32px;border-radius:10px;display:grid;place-items:center;color:#fff;background:linear-gradient(150deg,#37aee2,#1e96c8)}
+.support b{display:block;font-size:12.5px;line-height:1.2}.support small{display:block;color:var(--mu);font-size:10.5px;direction:ltr;text-align:right}
+.support .arr{margin-inline-start:auto;color:#37aee2;font-weight:900}
+
+.side-foot{padding:10px 12px;border:1px solid var(--bd);border-radius:13px;background:var(--card2);font-size:11.5px;display:flex;flex-direction:column;gap:4px}
+.side-foot .row{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--mu)}
+.side-foot b{color:var(--tx);font-weight:800}
+.side-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.side-actions button{padding:7px 8px;font-size:11.5px;border-radius:10px;justify-content:center}
+
+/* ================= MAIN & TOPBAR ================= */
+.main{min-width:0;padding:18px 24px 44px}
+.top{
+ display:flex;align-items:center;justify-content:space-between;gap:12px;
+ margin-bottom:18px;padding-bottom:14px;border-bottom:1px solid var(--bd);flex-wrap:wrap
+}
+.top-left{display:flex;align-items:center;gap:12px;min-width:0;flex:1}
+.ptitle{font-size:21px;font-weight:900;margin:0;line-height:1.25;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.psub{color:var(--mu);font-size:12px;margin-top:2px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+.cmd-btn{
+ display:inline-flex;align-items:center;gap:10px;padding:7px 12px;border-radius:11px;
+ background:var(--card);border:1px solid var(--bd);color:var(--mu);font-size:12px;font-weight:700;cursor:pointer
+}
+.cmd-btn:hover{border-color:var(--bd2);color:var(--tx)}
+.kbd{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:10.5px;padding:1px 6px;border-radius:6px;background:var(--in);border:1px solid var(--bd);color:var(--mu)}
+
+.pill{display:inline-flex;align-items:center;gap:8px;padding:7px 13px;border-radius:11px;border:1px solid var(--bd);background:var(--card);font-size:12px;font-weight:800;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--mu2);flex:none}
+.dot.ok{background:var(--ok);box-shadow:0 0 9px var(--ok)}.dot.bad{background:var(--bad);box-shadow:0 0 9px var(--bad)}.dot.idle{background:var(--warn);box-shadow:0 0 9px var(--warn)}
+
+/* ================= NON-OVERLAPPING BUTTONS & CONTROLS ================= */
+button,.btn{
+ font:inherit;cursor:pointer;border:1px solid var(--bd);background:var(--card2);color:var(--tx);
+ border-radius:11px;padding:8px 14px;font-size:12.5px;font-weight:700;line-height:1.35;
+ display:inline-flex;align-items:center;justify-content:center;gap:7px;
+ white-space:nowrap;min-height:36px;vertical-align:middle;
+ transition:background .16s,border-color .16s,color .16s,box-shadow .16s,opacity .16s
+}
+button:hover,.btn:hover{border-color:var(--bd2);background:var(--card)}
+button:active,.btn:active{opacity:.88}
+button:disabled{opacity:.5;cursor:not-allowed}
+button.small,.btn.small{padding:5px 11px;font-size:11.5px;min-height:30px;border-radius:9px}
+.icon{width:36px;height:36px;min-height:36px;padding:0;border-radius:11px}
+.gold{
+ border:1px solid rgba(255,240,185,.45);color:#171204;font-weight:800;
+ background:linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g3));
+ box-shadow:0 4px 16px rgba(212,175,55,.28),inset 0 1px 0 rgba(255,255,255,.55)
+}
+.gold:hover{filter:brightness(1.06);border-color:rgba(255,245,205,.7);background:linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g3))}
+.danger{border-color:var(--badbd);color:var(--bad);background:var(--badbg)}
+.danger:hover{border-color:var(--bad);background:rgba(239,68,68,.18)}
+
+/* ================= PAGES & CARDS ================= */
+.page{display:none;flex-direction:column;gap:16px;animation:fade .24s ease}
 .page.on{display:flex}
-@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-.card{background:var(--card);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--bd);border-radius:22px;box-shadow:var(--sh);padding:20px 22px;position:relative;min-width:0}
-.card.glowtop::before{content:"";position:absolute;inset:0 22px auto;height:1px;background:linear-gradient(90deg,transparent,var(--g2),transparent);opacity:.7}
-h2{font-size:15px;margin:0;font-weight:900}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.card{
+ background:var(--card);border:1px solid var(--bd);border-radius:18px;
+ box-shadow:var(--sh);padding:18px 20px;position:relative;min-width:0
+}
+.card.glowtop::before{
+ content:"";position:absolute;inset:0 24px auto;height:1px;
+ background:linear-gradient(90deg,transparent,var(--g2),transparent);opacity:.65
+}
+h2{font-size:14.5px;margin:0;font-weight:900;display:flex;align-items:center;gap:8px}
 .ch{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;flex-wrap:wrap}
 .mu{color:var(--mu)}.small{font-size:12px}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
-.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
-/* hero */
-.hero{display:flex;align-items:center;justify-content:space-between;gap:20px 34px;flex-wrap:wrap;overflow:hidden}
-.hero::after{content:"";position:absolute;width:420px;height:420px;inset-inline-start:-140px;top:-220px;background:radial-gradient(circle,rgba(212,175,55,.16),transparent 65%);pointer-events:none}
-.orbw{display:flex;align-items:center;gap:18px;position:relative;z-index:1}
-.orb{flex:none;width:62px;height:62px;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.35),transparent 45%),var(--mu2);position:relative}
-.orb::after{content:"";position:absolute;inset:-8px;border-radius:50%;border:2px solid currentColor;opacity:0;animation:ring 2.2s ease-out infinite}
-.orb.ok{background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.45),transparent 45%),linear-gradient(135deg,#6ee7b7,#059669);color:var(--ok);box-shadow:0 0 30px rgba(52,211,153,.45)}
-.orb.bad{background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.45),transparent 45%),linear-gradient(135deg,#fca5a5,#dc2626);color:var(--bad);box-shadow:0 0 30px rgba(248,113,113,.45)}
-.orb.idle{background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.45),transparent 45%),linear-gradient(135deg,var(--g1),var(--g3));color:var(--g2);box-shadow:0 0 30px var(--glowc)}
-@keyframes ring{0%{transform:scale(.8);opacity:.9}100%{transform:scale(1.35);opacity:0}}
-.htitle{font-size:20px;font-weight:900}.hsub{color:var(--mu);font-size:12.5px}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-.chip{font-size:11.5px;padding:2px 10px;border-radius:99px;border:1px solid var(--bd);color:var(--mu);background:var(--card2)}
-.chip.hl{color:var(--g1);border-color:var(--bd2)}:root[data-theme=light] .chip.hl{color:var(--g3)}
-.kpis{display:grid;grid-template-columns:repeat(5,auto);gap:10px 30px;position:relative;z-index:1}
-.kpi .l{font-size:11.5px;color:var(--mu)}.kpi .v{font-size:19px;font-weight:900}
-/* gauges */
-.gauge{display:flex;flex-direction:column;align-items:center;padding:22px 12px 18px}
-.gw{position:relative;width:160px;height:160px}
-.g{width:100%;height:100%;display:block;overflow:visible}
-.g circle{fill:none;stroke-width:9;stroke-linecap:round}
-.g .trk{stroke:var(--track)}
-.g .val{transition:stroke-dashoffset .9s cubic-bezier(.2,.8,.2,1);filter:drop-shadow(0 0 6px var(--glowc))}
-.gc{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding-bottom:6px}
-.gv{font-size:30px;font-weight:900;line-height:1.1}.gu{font-size:12px;color:var(--mu);font-weight:700}
-.gl{margin-top:-8px;font-weight:900}.gs{font-size:11.5px;color:var(--mu);margin-top:2px;text-align:center}
-/* charts */
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+
+/* ================= TOPOLOGY HERO ================= */
+.topo-card{
+ background:
+  radial-gradient(460px 260px at 86% 50%,rgba(34,197,94,.08),transparent 70%),
+  radial-gradient(520px 280px at 22% 50%,rgba(56,189,248,.07),transparent 70%),
+  var(--card);
+ padding:20px 22px
+}
+.topo-grid{display:grid;grid-template-columns:230px minmax(0,1fr) 150px;gap:18px;align-items:center}
+.topo-status{display:flex;align-items:center;gap:14px;min-width:0}
+.orb{
+ flex:none;width:54px;height:54px;border-radius:50%;display:grid;place-items:center;
+ background:var(--card2);border:1px solid var(--bd);position:relative
+}
+.orb::after{content:"";position:absolute;inset:-6px;border-radius:50%;border:1.5px solid currentColor;opacity:0;animation:ring 2.4s ease-out infinite}
+.orb.ok{background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.35),transparent 50%),linear-gradient(135deg,#4ade80,#16a34a);color:var(--ok);box-shadow:0 0 24px rgba(34,197,94,.35)}
+.orb.bad{background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.35),transparent 50%),linear-gradient(135deg,#f87171,#dc2626);color:var(--bad);box-shadow:0 0 24px rgba(239,68,68,.35)}
+.orb.idle{background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.35),transparent 50%),linear-gradient(135deg,var(--g1),var(--g3));color:var(--g2);box-shadow:0 0 24px var(--glowc)}
+@keyframes ring{0%{transform:scale(.85);opacity:.8}100%{transform:scale(1.32);opacity:0}}
+.st-lbl{font-size:11.5px;color:var(--mu);font-weight:700}
+.st-val{font-size:22px;font-weight:900;line-height:1.15;margin:2px 0}
+.st-val.ok{color:var(--ok)}.st-val.bad{color:var(--bad)}.st-val.idle{color:var(--g1)}
+:root[data-theme=light] .st-val.idle{color:var(--g3)}
+.st-sub{font-size:12px;color:var(--mu)}
+
+.topo-stage{
+ position:relative;display:grid;grid-template-columns:148px 1fr minmax(240px,1.25fr);
+ align-items:center;gap:8px;min-height:150px;padding:6px 4px
+}
+.topo-hub{
+ z-index:2;display:flex;flex-direction:column;align-items:center;text-align:center;
+ padding:14px 10px;border-radius:16px;background:var(--card2);border:1px solid var(--bd2);
+ box-shadow:0 8px 24px rgba(0,0,0,.25)
+}
+.hub-ic{
+ width:40px;height:40px;border-radius:11px;display:grid;place-items:center;
+ background:rgba(212,175,55,.12);border:1px solid var(--bd2);color:var(--g1);margin-bottom:8px
+}
+:root[data-theme=light] .hub-ic{color:var(--g3)}
+.hub-name{font-weight:900;font-size:12.5px;line-height:1.2}
+.hub-ip{font-size:11px;color:var(--mu);margin-top:2px}
+.topo-lines{position:relative;height:100%;min-height:130px;display:flex;align-items:center}
+.topo-lines svg{width:100%;height:100%;overflow:visible;display:block}
+.topo-peers{z-index:2;display:flex;flex-direction:column;gap:8px}
+.peer-row{
+ display:flex;align-items:center;justify-content:space-between;gap:10px;
+ padding:9px 12px;border-radius:12px;background:var(--card2);border:1px solid var(--bd);
+ cursor:pointer;transition:border-color .16s,background .16s
+}
+.peer-row:hover{border-color:var(--bd2);background:var(--in)}
+.peer-main{min-width:0;flex:1}
+.peer-top{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:800}
+.peer-ip{font-size:11px;color:var(--mu);font-weight:600}
+.peer-bot{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--mu);margin-top:2px;flex-wrap:wrap}
+.peer-tags{display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:flex-end}
+.ptag{font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:7px;border:1px solid var(--bd);background:var(--in);color:var(--dl)}
+.ptag.alt{color:#c084fc;border-color:rgba(192,132,252,.28);background:rgba(168,85,247,.10)}
+.ptag.goldt{color:var(--g1);border-color:var(--bd2);background:rgba(212,175,55,.10)}
+:root[data-theme=light] .ptag.goldt{color:var(--g3)}
+
+.topo-lat{
+ display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
+ padding:14px 10px;border-inline-start:1px solid var(--bd)
+}
+.lat-lbl{font-size:11.5px;color:var(--mu);font-weight:700}
+.lat-val{font-size:26px;font-weight:900;line-height:1.15;margin:4px 0 6px}
+.lat-badge{font-size:11px;font-weight:800;padding:2px 10px;border-radius:99px;background:var(--okbg);border:1px solid var(--okbd);color:var(--ok)}
+.lat-badge.warn{background:var(--warnbg);border-color:rgba(245,158,11,.35);color:var(--warn)}
+.lat-badge.bad{background:var(--badbg);border-color:var(--badbd);color:var(--bad)}
+
+.topo-foot{
+ display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+ margin-top:14px;padding-top:12px;border-top:1px dashed var(--bd)
+}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip{font-size:11px;padding:3px 10px;border-radius:8px;border:1px solid var(--bd);color:var(--mu);background:var(--card2);font-weight:700;display:inline-flex;align-items:center;gap:5px}
+.chip.hl{color:var(--g1);border-color:var(--bd2);background:rgba(212,175,55,.08)}
+:root[data-theme=light] .chip.hl{color:var(--g3)}
+
+/* ================= MIDDLE TELEMETRY SPLIT ================= */
+.split-live{display:grid;grid-template-columns:1.55fr 1fr;gap:16px}
+.lcard-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+.lcard-ic{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--okbg);border:1px solid var(--okbd);color:var(--ok);flex:none}
+.bw-pair{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:14px}
+.bw-col .bl{font-size:11.5px;color:var(--mu);display:flex;align-items:center;gap:6px;font-weight:700}
+.bw-col .bl i{width:10px;height:3px;border-radius:2px;display:inline-block}
+.bw-col .bv{font-size:26px;font-weight:900;line-height:1.2;margin-top:4px}
+.lcard-foot{padding-top:11px;border-top:1px dashed var(--bd);font-size:12px;color:var(--mu);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.lcard-foot b{color:var(--tx)}
+.conn-big{font-size:32px;font-weight:900;line-height:1.15;margin:4px 0 8px}
+
+/* ================= THROUGHPUT CHART ================= */
+.rseg{display:inline-flex;background:var(--in);border:1px solid var(--bd);border-radius:10px;padding:3px;gap:3px}
+.rseg button{border:0;background:transparent;color:var(--mu);padding:4px 10px;min-height:26px;font-size:11px;border-radius:7px}
+.rseg button.on{background:var(--card2);color:var(--tx);border:1px solid var(--bd2)}
 .legend{display:flex;gap:14px;font-size:12px;color:var(--mu);align-items:center;flex-wrap:wrap}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-inline-end:6px;vertical-align:-1px}
-.live{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--g1);font-weight:800;letter-spacing:1px}
-:root[data-theme=light] .live{color:var(--g3)}
-.live::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--g2);box-shadow:0 0 8px var(--g2);animation:blink 1.4s infinite}
+.live{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--dl);font-weight:800;padding:3px 9px;border-radius:99px;background:var(--dlbg);border:1px solid rgba(56,189,248,.28)}
+.live::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--dl);box-shadow:0 0 8px var(--dl);animation:blink 1.4s infinite}
 @keyframes blink{50%{opacity:.25}}
 .cbox{position:relative;direction:ltr}canvas{display:block;width:100%}
-#cBw{height:260px}#cLat{height:180px}#cDays{height:240px}
-.tip{position:absolute;top:4px;pointer-events:none;background:var(--card);backdrop-filter:blur(10px);border:1px solid var(--bd2);color:var(--tx);font-size:12px;line-height:1.8;padding:8px 12px;border-radius:12px;opacity:0;transition:opacity .15s;white-space:nowrap;direction:rtl;box-shadow:var(--sh);z-index:2}
-/* lists */
-.tl{list-style:none;margin:0;padding:0;max-height:300px;overflow:auto}
-.tl li{display:flex;justify-content:space-between;gap:10px;padding:10px 2px;border-bottom:1px dashed var(--bd);font-size:13px}
+#cBw{height:245px}#cLat{height:175px}#cDays{height:230px}
+.tip{position:absolute;top:4px;pointer-events:none;background:var(--card);border:1px solid var(--bd2);color:var(--tx);font-size:12px;line-height:1.75;padding:8px 12px;border-radius:11px;opacity:0;transition:opacity .12s;white-space:nowrap;direction:rtl;box-shadow:var(--sh);z-index:5}
+
+/* ================= GAUGES & COMPACT METRICS ================= */
+.gauge{display:flex;flex-direction:column;align-items:center;padding:18px 12px 15px}
+.gw{position:relative;width:142px;height:142px}
+.g{width:100%;height:100%;display:block;overflow:visible}
+.g circle{fill:none;stroke-width:8.5;stroke-linecap:round}
+.g .trk{stroke:var(--track)}
+.g .val{transition:stroke-dashoffset .8s cubic-bezier(.2,.8,.2,1)}
+.gc{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding-bottom:4px}
+.gv{font-size:26px;font-weight:900;line-height:1.1}.gu{font-size:11.5px;color:var(--mu);font-weight:700}
+.gl{margin-top:-6px;font-weight:800;font-size:13px}.gs{font-size:11px;color:var(--mu);margin-top:2px;text-align:center}
+
+/* ================= LISTS & TABLES ================= */
+.tl{list-style:none;margin:0;padding:0;max-height:280px;overflow:auto}
+.tl li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px dashed var(--bd);font-size:12.5px}
 .tl li:last-child{border:0}
-.ev{display:flex;align-items:center;gap:9px;font-weight:800}.ev i{width:9px;height:9px;border-radius:50%}
-.empty{color:var(--mu);font-size:13px;padding:14px 0;text-align:center}
-/* stat cards */
-.stat .l{color:var(--mu);font-size:12px}.stat .v{font-size:23px;font-weight:900;margin-top:4px}.stat .s{font-size:12px;color:var(--mu);margin-top:2px}
-.stat .ic{position:absolute;inset-inline-end:18px;top:18px;width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:var(--track);color:var(--g2)}
-/* table */
-.tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
-.tbl th{color:var(--mu);font-weight:700;font-size:12px;text-align:start;padding:10px 12px;border-bottom:1px solid var(--bd);white-space:nowrap}
-.tbl td{padding:12px;border-bottom:1px dashed var(--bd);white-space:nowrap}
+.ev{display:flex;align-items:center;gap:8px;font-weight:700}.ev i{width:8px;height:8px;border-radius:50%;flex:none}
+.empty{color:var(--mu);font-size:12.5px;padding:16px 0;text-align:center}
+
+.stat .l{color:var(--mu);font-size:12px}.stat .v{font-size:22px;font-weight:900;margin-top:4px}.stat .s{font-size:11.5px;color:var(--mu);margin-top:2px}
+.stat .ic{position:absolute;inset-inline-end:16px;top:16px;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--card2);border:1px solid var(--bd);color:var(--g2)}
+
+.tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:12.5px}
+.tbl th{color:var(--mu);font-weight:700;font-size:11.5px;text-align:start;padding:10px 12px;border-bottom:1px solid var(--bd);white-space:nowrap}
+.tbl td{padding:11px 12px;border-bottom:1px dashed var(--bd);white-space:nowrap}
 .tbl tr:last-child td{border-bottom:0}.tbl tbody tr:hover td{background:var(--track)}
-.pbadge{display:inline-flex;align-items:center;gap:7px;font-weight:900}
+.pbadge{display:inline-flex;align-items:center;gap:7px;font-weight:800}
 .pbadge i{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok)}
 .pbadge.off i{background:var(--mu2);box-shadow:none}
-.share{height:7px;min-width:90px;background:var(--track);border-radius:99px;overflow:hidden}
-.share b{display:block;height:100%;background:linear-gradient(270deg,var(--g1),var(--g3));border-radius:99px;box-shadow:0 0 10px var(--glowc)}
-.tw{overflow-x:auto;margin:0 -6px;padding:0 6px}
-.note{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:16px;border:1px solid var(--bd);background:var(--card2);font-size:12.5px;color:var(--mu)}
+.share{height:6px;min-width:85px;background:var(--track);border-radius:99px;overflow:hidden}
+.share b{display:block;height:100%;background:linear-gradient(270deg,var(--g1),var(--g3));border-radius:99px}
+.tw{overflow-x:auto;margin:0 -4px;padding:0 4px}
+.note{display:flex;gap:12px;align-items:flex-start;padding:13px 16px;border-radius:14px;border:1px solid var(--bd);background:var(--card2);font-size:12px;color:var(--mu);line-height:1.75}
 .note b{color:var(--tx)}
-/* forms / manage */
-.mgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
-.mbox{border:1px solid var(--bd);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:11px;min-width:0;background:var(--card2)}
+
+/* ================= FORMS & ZERO-COLLISION GRIDS ================= */
+.mgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.mbox{border:1px solid var(--bd);border-radius:15px;padding:15px;display:flex;flex-direction:column;gap:10px;min-width:0;background:var(--card2)}
 .mbox.wide{grid-column:span 2}.mbox.full{grid-column:1/-1}
 .mt{font-weight:900;font-size:13.5px;display:flex;align-items:center;gap:8px}.mt svg{color:var(--g2)}
-.mh{font-size:11.5px;color:var(--mu)}
-.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row .inp{flex:1;min-width:110px}
-.inp{font:inherit;width:100%;background:var(--in);color:var(--tx);border:1px solid var(--bd);border-radius:12px;padding:9px 12px;outline:none;transition:border-color .2s,box-shadow .2s}
-.inp:focus{border-color:var(--g2);box-shadow:0 0 0 4px rgba(212,175,55,.13)}
-textarea.inp{resize:vertical;font-size:11px;direction:ltr;word-break:break-all}
-select.inp{appearance:none;cursor:pointer}
-.seg{display:flex;border:1px solid var(--bd);border-radius:13px;overflow:hidden;background:var(--in)}
-.seg button{flex:1;border:0;border-radius:0;background:transparent;padding:9px 6px;color:var(--mu);font-weight:700}
-.seg button+button{border-inline-start:1px solid var(--bd)}
-.seg button.on{background:linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g3));color:var(--onG)}
-:root[data-theme=light] .seg button.on{color:#fff}
+.mh{font-size:11.5px;color:var(--mu);line-height:1.6}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row .inp{flex:1 1 130px;min-width:0}
+.inp{
+ font:inherit;width:100%;min-width:0;background:var(--in);color:var(--tx);
+ border:1px solid var(--bd);border-radius:11px;padding:9px 12px;min-height:38px;
+ outline:none;transition:border-color .16s,box-shadow .16s
+}
+.inp:focus{border-color:var(--g2);box-shadow:0 0 0 3px rgba(212,175,55,.15)}
+textarea.inp{resize:vertical;font-size:11.5px;direction:ltr;word-break:break-all;min-height:74px}
+select.inp{cursor:pointer}
+
+.seg{
+ display:flex;flex-wrap:wrap;gap:4px;background:var(--in);
+ border:1px solid var(--bd);border-radius:12px;padding:4px
+}
+.seg button{
+ flex:1 1 auto;border:0;border-radius:8px;background:transparent;
+ padding:7px 10px;min-height:32px;font-size:12px;color:var(--mu);font-weight:700
+}
+.seg button:hover{background:var(--track);color:var(--tx);border:0}
+.seg button.on{
+ background:linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g3));
+ color:#171204;font-weight:800;box-shadow:0 2px 10px rgba(212,175,55,.28)
+}
+
 .plist{display:flex;flex-wrap:wrap;gap:7px}
-.pchip{display:inline-flex;align-items:center;gap:4px;background:var(--track);border:1px solid var(--bd);border-radius:99px;padding:3px 13px 3px 5px;font-weight:900;font-size:13px}
-.pchip.perr{background:rgba(248,113,113,.12);color:var(--bad);border-color:rgba(248,113,113,.35)}
-.pchip button{border:0;background:transparent;padding:0 6px;color:var(--bad);font-size:13px;line-height:1.5}
-.lbl{font-size:12px;color:var(--mu);margin-bottom:-4px}
-.switch{display:inline-flex;align-items:center;gap:10px;cursor:pointer;user-select:none;font-size:13px}
-.switch input{display:none}.switch span{width:40px;height:22px;border-radius:99px;background:var(--track);border:1px solid var(--bd);position:relative;transition:.2s}
-.switch span::after{content:"";position:absolute;top:2px;inset-inline-start:2px;width:16px;height:16px;border-radius:50%;background:var(--mu);transition:.2s}
+.pchip{display:inline-flex;align-items:center;gap:4px;background:var(--in);border:1px solid var(--bd);border-radius:99px;padding:3px 12px 3px 5px;font-weight:800;font-size:12.5px}
+.pchip.perr{background:var(--badbg);color:var(--bad);border-color:var(--badbd)}
+.pchip button{border:0;background:transparent;padding:0 6px;min-height:22px;color:var(--bad);font-size:12px;border-radius:99px}
+.pchip button:hover{background:rgba(239,68,68,.15)}
+.lbl{font-size:11.5px;color:var(--mu);font-weight:700;margin-bottom:-4px}
+.switch{display:inline-flex;align-items:center;gap:10px;cursor:pointer;user-select:none;font-size:12.5px;min-height:32px}
+.switch input{display:none}.switch span{flex:none;width:38px;height:21px;border-radius:99px;background:var(--in);border:1px solid var(--bd);position:relative;transition:.18s}
+.switch span::after{content:"";position:absolute;top:2px;inset-inline-start:2px;width:15px;height:15px;border-radius:50%;background:var(--mu);transition:.18s}
 .switch input:checked+span{background:linear-gradient(135deg,var(--g1),var(--g3));border-color:transparent}
-.switch input:checked+span::after{inset-inline-start:20px;background:#fff}
-/* wizard */
-.roles{display:grid;grid-template-columns:1fr 1fr;gap:18px}
-.rolecard{cursor:pointer;text-align:center;padding:30px 20px;border:1px solid var(--bd);border-radius:22px;background:var(--card2);transition:transform .2s,border-color .2s,box-shadow .2s}
-.rolecard:hover{transform:translateY(-3px);border-color:var(--bd2);box-shadow:0 0 34px rgba(212,175,55,.14)}
-.rolecard.on{border-color:var(--g2);box-shadow:0 0 0 1px var(--g2),0 0 40px rgba(212,175,55,.2)}
-.rolecard .ri{width:64px;height:64px;margin:0 auto 12px;border-radius:20px;display:grid;place-items:center;color:var(--onG);background:linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g3));box-shadow:0 8px 24px var(--glowc)}
-.rolecard h3{margin:0 0 4px;font-size:17px}.rolecard p{margin:0;color:var(--mu);font-size:12.5px}
-pre.console{margin:0;background:#050504;color:#e8dfc6;border:1px solid var(--bd);border-radius:16px;padding:14px;max-height:340px;overflow:auto;direction:ltr;text-align:left;font:11.5px/1.65 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
+.switch input:checked+span::after{inset-inline-start:19px;background:#fff}
+
+/* ================= WIZARDS, TABS, LOGS & MODALS ================= */
+.roles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.rolecard{cursor:pointer;text-align:center;padding:24px 18px;border:1px solid var(--bd);border-radius:16px;background:var(--card2);transition:border-color .18s,background .18s}
+.rolecard:hover{border-color:var(--bd2);background:var(--in)}
+.rolecard.on{border-color:var(--g2);box-shadow:0 0 0 1px var(--g2)}
+.rolecard .ri{width:54px;height:54px;margin:0 auto 10px;border-radius:16px;display:grid;place-items:center;color:#171204;background:linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g3))}
+.rolecard h3{margin:0 0 4px;font-size:15.5px}.rolecard p{margin:0;color:var(--mu);font-size:12px}
+
+pre.console{margin:0;background:#07080b;color:#e5dec9;border:1px solid var(--bd);border-radius:13px;padding:13px;max-height:340px;overflow:auto;direction:ltr;text-align:left;font:11.5px/1.65 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
 .le{color:#f87171}.lw{color:#fbbf24}.lo{color:#4ade80}.lg{color:#f2c94c}
+
 .tabs{display:flex;gap:6px;flex-wrap:wrap}
-.tabs button{border-radius:99px;padding:7px 16px;color:var(--mu);font-weight:700}
-.tabs button.on{color:var(--onG);border-color:transparent;background:linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g3))}
-:root[data-theme=light] .tabs button.on{color:#fff}
-.themes{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.tcard{cursor:pointer;border-radius:18px;border:1px solid var(--bd);padding:12px;background:var(--card2);transition:border-color .2s,box-shadow .2s}
-.tcard.on{border-color:var(--g2);box-shadow:0 0 0 1px var(--g2),0 0 26px rgba(212,175,55,.18)}
-.tprev{height:86px;border-radius:12px;margin-bottom:10px;position:relative;overflow:hidden}
-.tprev.d{background:radial-gradient(200px 90px at 85% 0,rgba(212,175,55,.35),transparent 70%),#0a0907}
-.tprev.l{background:radial-gradient(200px 90px at 85% 0,rgba(230,195,92,.55),transparent 70%),#f8f4ea;border:1px solid rgba(166,124,27,.18)}
-.tprev i{position:absolute;bottom:12px;inset-inline-start:12px;width:58%;height:10px;border-radius:99px;background:linear-gradient(90deg,#f7e08a,#d4af37,#a67c1b);box-shadow:0 0 12px rgba(212,175,55,.6)}
-.tprev u{position:absolute;top:14px;inset-inline-start:12px;width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,#f7e08a,#a67c1b)}
-.info{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;font-size:13px}.info dt{color:var(--mu)}.info dd{margin:0;font-weight:800;text-align:right}
-.toast{position:fixed;bottom:24px;left:50%;transform:translate(-50%,20px);background:var(--card);backdrop-filter:blur(12px);border:1px solid var(--bd2);color:var(--tx);padding:11px 20px;border-radius:14px;font-size:13px;font-weight:700;opacity:0;transition:.25s;pointer-events:none;z-index:50;box-shadow:var(--sh)}
+.tabs button{border-radius:99px;padding:6px 15px;min-height:32px;color:var(--mu);font-weight:700}
+.tabs button.on{color:#171204;border-color:transparent;background:linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g3))}
+
+.themes{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tcard{cursor:pointer;border-radius:14px;border:1px solid var(--bd);padding:11px;background:var(--card2);transition:border-color .18s}
+.tcard.on{border-color:var(--g2);box-shadow:0 0 0 1px var(--g2)}
+.tprev{height:74px;border-radius:10px;margin-bottom:8px;position:relative;overflow:hidden}
+.tprev.d{background:radial-gradient(180px 80px at 85% 0,rgba(212,175,55,.32),transparent 70%),#090b0f}
+.tprev.l{background:radial-gradient(180px 80px at 85% 0,rgba(230,195,92,.48),transparent 70%),#f4f2ec;border:1px solid rgba(166,124,27,.18)}
+.tprev i{position:absolute;bottom:10px;inset-inline-start:10px;width:56%;height:8px;border-radius:99px;background:linear-gradient(90deg,#f7e08a,#d4af37,#a67c1b)}
+.tprev u{position:absolute;top:12px;inset-inline-start:10px;width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,#f7e08a,#a67c1b)}
+
+.info{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;font-size:12.5px}.info dt{color:var(--mu)}.info dd{margin:0;font-weight:800;text-align:right}
+.toast{position:fixed;bottom:24px;left:50%;transform:translate(-50%,16px);background:var(--card2);border:1px solid var(--bd2);color:var(--tx);padding:10px 18px;border-radius:12px;font-size:12.5px;font-weight:700;opacity:0;transition:.2s;pointer-events:none;z-index:80;box-shadow:var(--sh)}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 .busy .mbox button,.busy .rolecard{pointer-events:none;opacity:.55}
-.bnav{display:none}
-@media(max-width:1100px){.grid4{grid-template-columns:repeat(2,1fr)}.mgrid{grid-template-columns:1fr 1fr}.kpis{grid-template-columns:repeat(3,auto)}}
-@media(max-width:900px){
- .app{grid-template-columns:1fr}.side{display:none}.main{padding:16px 14px 96px}
- .bnav{display:flex;position:fixed;bottom:0;left:0;right:0;z-index:40;background:var(--side);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-top:1px solid var(--bd);padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
- .bnav a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;color:var(--mu);text-decoration:none;font-size:9.5px;font-weight:700;border-radius:12px}
- .bnav a.on{color:var(--g1);background:var(--track)}:root[data-theme=light] .bnav a.on{color:var(--g3)}
- .grid2,.roles{grid-template-columns:1fr}.mbox.wide{grid-column:auto}
- .mobrand{display:flex!important}
-}
-@media(max-width:560px){.grid4{gap:12px}.gw{width:132px;height:132px}.gv{font-size:24px}.kpis{grid-template-columns:repeat(2,1fr);width:100%}
- .mgrid{grid-template-columns:1fr}.card{padding:16px}.ptitle{font-size:18px}#cBw{height:220px}.hide-sm{display:none}.themes{grid-template-columns:1fr 1fr}}
-.mobrand{display:none;align-items:center;gap:10px}.mobrand .logo{width:38px;height:38px;border-radius:12px}
 
-/* ================= GLASS THEME ================= */
-:root{--glass:linear-gradient(145deg,rgba(255,255,255,.085),rgba(255,255,255,.025));--glass2:linear-gradient(145deg,rgba(255,255,255,.06),rgba(255,255,255,.015));
---gbd:rgba(255,255,255,.10);--gin:inset 0 1px 0 rgba(255,255,255,.10),inset 0 0 0 1px rgba(255,255,255,.02);
---gsh:0 24px 60px rgba(0,0,0,.50),0 0 50px rgba(212,175,55,.05);--edge:rgba(247,224,138,.55);--in:rgba(0,0,0,.28);--side:rgba(14,12,9,.42)}
-:root[data-theme=light]{--glass:linear-gradient(145deg,rgba(255,255,255,.72),rgba(255,255,255,.38));--glass2:linear-gradient(145deg,rgba(255,255,255,.62),rgba(255,255,255,.28));
---gbd:rgba(255,255,255,.75);--gin:inset 0 1px 0 rgba(255,255,255,.95),inset 0 0 0 1px rgba(255,255,255,.35);
---gsh:0 20px 50px rgba(140,100,20,.14),0 0 40px rgba(230,195,92,.12);--edge:rgba(184,134,11,.55);--in:rgba(255,255,255,.55);--side:rgba(255,252,243,.45)}
-/* floating gold lights behind the glass */
-.orbs{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
-.orbs i{position:absolute;border-radius:50%;filter:blur(70px);opacity:.55;animation:drift 26s ease-in-out infinite alternate}
-.orbs i:nth-child(1){width:520px;height:520px;top:-140px;right:-80px;background:radial-gradient(circle,#d4af37,transparent 70%)}
-.orbs i:nth-child(2){width:460px;height:460px;bottom:-160px;left:-120px;background:radial-gradient(circle,#b8860b,transparent 70%);animation-duration:32s}
-.orbs i:nth-child(3){width:380px;height:380px;top:40%;left:38%;background:radial-gradient(circle,#f7e08a,transparent 70%);opacity:.22;animation-duration:38s}
-.orbs i:nth-child(4){width:300px;height:300px;top:12%;left:8%;background:radial-gradient(circle,#e9a23b,transparent 70%);opacity:.25;animation-duration:29s}
-:root[data-theme=light] .orbs i{opacity:.45}:root[data-theme=light] .orbs i:nth-child(3){opacity:.35}
-@keyframes drift{0%{transform:translate(0,0) scale(1)}50%{transform:translate(60px,40px) scale(1.12)}100%{transform:translate(-50px,70px) scale(.95)}}
-@media (prefers-reduced-motion:reduce){.orbs i{animation:none}}
-body{background:var(--bg)}
-/* glass surfaces */
-.card,.side-foot,.mbox,.rolecard,.tcard,.note,.pill{background:var(--glass);border:1px solid var(--gbd);box-shadow:var(--gin),var(--gsh);
- backdrop-filter:blur(22px) saturate(160%);-webkit-backdrop-filter:blur(22px) saturate(160%)}
-.mbox,.note,.pill,.side-foot{background:var(--glass2);box-shadow:var(--gin)}
-.card{border-radius:24px}
-.card::after{content:"";position:absolute;inset:0;width:auto;height:auto;border-radius:inherit;padding:1px;pointer-events:none;
- background:linear-gradient(140deg,var(--edge),rgba(255,255,255,.10) 28%,transparent 55%,rgba(212,175,55,.22));
- -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
-.card.glowtop::before{inset:0 30px auto;height:1px;opacity:1;background:linear-gradient(90deg,transparent,var(--g1),transparent)}
-.side{background:var(--side);backdrop-filter:blur(26px) saturate(160%);-webkit-backdrop-filter:blur(26px) saturate(160%);border-inline-end:1px solid var(--gbd);box-shadow:inset 1px 0 0 rgba(255,255,255,.04)}
-.bnav{background:var(--side)!important;backdrop-filter:blur(26px) saturate(160%)!important}
-nav.menu a.on{background:var(--glass);box-shadow:var(--gin);border:1px solid var(--gbd)}
-nav.menu a{border:1px solid transparent}
-.rolecard:hover,.tcard:hover{box-shadow:var(--gin),0 0 0 1px var(--edge),0 18px 50px rgba(212,175,55,.18)}
-pre.console{background:rgba(0,0,0,.55);backdrop-filter:blur(10px);border-color:var(--gbd);box-shadow:inset 0 2px 12px rgba(0,0,0,.35)}
-:root[data-theme=light] pre.console{background:rgba(26,22,14,.86)}
-.tbl tbody tr:hover td{background:rgba(212,175,55,.07)}
-/* glass inputs */
-.inp,select.inp{background:var(--in);border:1px solid var(--gbd);box-shadow:inset 0 1px 3px rgba(0,0,0,.18);backdrop-filter:blur(8px)}
-.inp:focus{border-color:var(--g2);box-shadow:0 0 0 4px rgba(212,175,55,.16),inset 0 1px 3px rgba(0,0,0,.18)}
-/* glass buttons */
-button,.btn{position:relative;overflow:hidden;border-radius:14px;background:var(--glass);border:1px solid var(--gbd);
- box-shadow:var(--gin),0 4px 14px rgba(0,0,0,.18);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);font-weight:700;
- transition:transform .18s cubic-bezier(.2,.8,.2,1),box-shadow .25s,border-color .25s,filter .25s}
-button:hover{transform:translateY(-2px);border-color:var(--edge);box-shadow:var(--gin),0 10px 26px rgba(0,0,0,.25),0 0 22px rgba(212,175,55,.18)}
-button:active{transform:translateY(0) scale(.97)}
-button::before{content:"";position:absolute;top:0;bottom:0;left:-75%;width:45%;pointer-events:none;
- background:linear-gradient(100deg,transparent,rgba(255,255,255,.28),transparent);transform:skewX(-20deg);transition:left .7s ease}
-button:hover::before{left:130%}
-.gold{border:1px solid rgba(255,240,190,.55)!important;color:#1a1406!important;
- background:linear-gradient(180deg,rgba(255,255,255,.35),rgba(255,255,255,0) 48%),linear-gradient(135deg,#fbe9a2,#e6c35c 30%,#d4af37 55%,#a67c1b)!important;
- box-shadow:inset 0 1px 0 rgba(255,255,255,.75),inset 0 -3px 8px rgba(120,80,0,.35),0 8px 24px rgba(212,175,55,.38)!important;text-shadow:0 1px 0 rgba(255,255,255,.35)}
-.gold:hover{filter:brightness(1.06) saturate(1.1);box-shadow:inset 0 1px 0 rgba(255,255,255,.8),inset 0 -3px 8px rgba(120,80,0,.35),0 14px 34px rgba(212,175,55,.5)!important}
-.gold::before{background:linear-gradient(100deg,transparent,rgba(255,255,255,.7),transparent)}
-.danger{background:linear-gradient(145deg,rgba(248,113,113,.16),rgba(248,113,113,.05))!important;border-color:rgba(248,113,113,.35)!important;color:var(--bad)!important}
-.danger:hover{box-shadow:var(--gin),0 0 24px rgba(248,113,113,.25)!important;border-color:rgba(248,113,113,.6)!important}
-.icon{width:42px;height:42px;padding:0;border-radius:14px}
-/* glass segmented controls & tabs */
-.seg{background:var(--in);border:1px solid var(--gbd);border-radius:15px;padding:4px;gap:4px;box-shadow:inset 0 1px 3px rgba(0,0,0,.2)}
-.seg button{border:0!important;border-radius:11px!important;background:transparent;box-shadow:none;backdrop-filter:none;padding:8px 6px}
-.seg button+button{border-inline-start:0!important}
-.seg button:hover{transform:none;box-shadow:none;background:rgba(212,175,55,.08)}
-.seg button.on,.tabs button.on{color:#1a1406!important;background:linear-gradient(180deg,rgba(255,255,255,.35),rgba(255,255,255,0) 50%),linear-gradient(135deg,#fbe9a2,#e6c35c 30%,#d4af37 60%,#a67c1b)!important;
- box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 4px 14px rgba(212,175,55,.35)!important}
-.tabs button{border-radius:99px}
-.pchip{background:var(--glass);border:1px solid var(--gbd);box-shadow:var(--gin);backdrop-filter:blur(8px)}
-.pchip button{box-shadow:none;backdrop-filter:none;background:transparent;border:0;border-radius:99px}
-.pchip button:hover{transform:none;box-shadow:none;background:rgba(248,113,113,.15)}
-.switch span{background:var(--in);border-color:var(--gbd);box-shadow:inset 0 1px 3px rgba(0,0,0,.25)}
-.switch input:checked+span{background:linear-gradient(135deg,#fbe9a2,#d4af37,#a67c1b);box-shadow:0 0 14px rgba(212,175,55,.45)}
-.logo{box-shadow:inset 0 1px 0 rgba(255,255,255,.7),inset 0 -3px 8px rgba(120,80,0,.3),0 10px 28px var(--glowc)}
-.stat .ic{background:var(--glass);border:1px solid var(--gbd);box-shadow:var(--gin)}
-.toast{background:var(--glass);border:1px solid var(--edge);backdrop-filter:blur(20px)}
-.tip{background:var(--glass);border:1px solid var(--edge);backdrop-filter:blur(18px)}
-
-/* ================= SUPPORT / MODAL / TUNNELS ================= */
-.support{display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:12px 14px;border-radius:18px;text-decoration:none;color:var(--tx);
- background:linear-gradient(145deg,rgba(42,171,238,.20),rgba(42,171,238,.05));border:1px solid rgba(42,171,238,.35);
- box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 8px 24px rgba(42,171,238,.12);backdrop-filter:blur(16px);transition:transform .2s,box-shadow .25s,border-color .25s}
-.support:hover{transform:translateY(-2px);border-color:rgba(42,171,238,.7);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 12px 30px rgba(42,171,238,.28)}
-.tgi{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:#fff;
- background:radial-gradient(circle at 30% 25%,rgba(255,255,255,.35),transparent 45%),linear-gradient(160deg,#37aee2,#1e96c8);box-shadow:0 6px 18px rgba(30,150,200,.45),inset 0 1px 0 rgba(255,255,255,.4)}
-.support b{display:block;font-size:13.5px}.support small{display:block;color:var(--mu);font-size:11px;direction:ltr;text-align:right;letter-spacing:.5px}
-.support .arr{margin-inline-start:auto;color:#37aee2;font-weight:900}
-.tgbtn{color:#fff!important;background:linear-gradient(160deg,#37aee2,#1e96c8)!important;border-color:rgba(255,255,255,.25)!important;display:none!important}
-@media(max-width:900px){.tgbtn{display:grid!important}}
-/* in-page confirm dialog */
-.modal{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:18px;background:rgba(5,4,2,.55);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);opacity:0;pointer-events:none;transition:opacity .2s}
-:root[data-theme=light] .modal{background:rgba(60,45,10,.25)}
+.modal{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:16px;background:rgba(4,5,8,.68);backdrop-filter:blur(6px);opacity:0;pointer-events:none;transition:opacity .18s}
 .modal.show{opacity:1;pointer-events:auto}
-.mdl{width:100%;max-width:420px;text-align:center;padding:28px 24px 22px;transform:translateY(14px) scale(.96);transition:transform .25s cubic-bezier(.2,.8,.2,1)}
+.mdl{width:100%;max-width:410px;text-align:center;padding:24px 22px 20px;transform:translateY(10px) scale(.97);transition:transform .2s}
 .modal.show .mdl{transform:none}
-.mdl .mic{width:62px;height:62px;margin:0 auto 14px;border-radius:50%;display:grid;place-items:center;color:var(--onG);
- background:radial-gradient(circle at 30% 25%,rgba(255,255,255,.45),transparent 45%),linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g3));box-shadow:0 10px 30px var(--glowc)}
-.mdl.dng .mic{color:#fff;background:radial-gradient(circle at 30% 25%,rgba(255,255,255,.45),transparent 45%),linear-gradient(135deg,#fca5a5,#dc2626);box-shadow:0 10px 30px rgba(220,38,38,.45)}
-.mdl h3{margin:0 0 6px;font-size:17px;font-weight:900}.mdl p{margin:0 0 20px;color:var(--mu);font-size:13px;line-height:1.9}
-.mdl .row{justify-content:center}.mdl .row button{min-width:120px}
-.mdl.dng #mdlOk{color:#fff!important;border-color:rgba(255,200,200,.5)!important;text-shadow:none;
- background:linear-gradient(180deg,rgba(255,255,255,.25),rgba(255,255,255,0) 50%),linear-gradient(135deg,#f87171,#dc2626)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 8px 22px rgba(220,38,38,.4)!important}
-/* tunnel cards */
-.tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
-.tun{cursor:pointer;border-radius:20px;padding:16px;background:var(--glass2);border:1px solid var(--gbd);box-shadow:var(--gin);backdrop-filter:blur(18px);transition:transform .2s,border-color .2s,box-shadow .25s;position:relative;min-width:0}
-.tun:hover{transform:translateY(-2px);border-color:var(--edge)}
-.tun.on{border-color:var(--g2);box-shadow:var(--gin),0 0 0 1px var(--g2),0 0 34px rgba(212,175,55,.18)}
-.tun .th{display:flex;align-items:center;gap:10px;margin-bottom:10px}
-.tun .tn{font-weight:900;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
-.tun .tm{display:flex;flex-wrap:wrap;gap:6px}
-.tun .ts{display:flex;justify-content:space-between;margin-top:10px;font-size:11.5px;color:var(--mu)}
-.tadd{display:grid;place-items:center;text-align:center;border-style:dashed;color:var(--mu);font-weight:800;min-height:118px}
-.tadd .plus{width:42px;height:42px;margin:0 auto 6px;border-radius:14px;display:grid;place-items:center;font-size:24px;color:var(--onG);background:linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g3));box-shadow:0 6px 18px var(--glowc)}
-.dtl{list-style:none;margin:0;padding:0}
-.dtl li{display:flex;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px dashed var(--bd);font-size:13px}
-.dtl li:last-child{border:0}.dtl .nm{font-weight:900;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mdl .mic{width:54px;height:54px;margin:0 auto 12px;border-radius:50%;display:grid;place-items:center;color:#171204;background:linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g3))}
+.mdl.dng .mic{color:#fff;background:linear-gradient(135deg,#f87171,#dc2626)}
+.mdl h3{margin:0 0 6px;font-size:16px;font-weight:900}.mdl p{margin:0 0 18px;color:var(--mu);font-size:12.5px;line-height:1.8;white-space:pre-line}
+.mdl .row{justify-content:center}.mdl .row button{min-width:112px}
+.mdl.dng #mdlOk{color:#fff;border-color:rgba(255,200,200,.4);background:linear-gradient(135deg,#f87171,#dc2626)}
+
+.cmd-box{width:100%;max-width:520px;padding:14px;text-align:right}
+.cmd-list{display:flex;flex-direction:column;gap:4px;margin-top:10px;max-height:320px;overflow:auto}
+.cmd-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:11px;cursor:pointer;border:1px solid transparent;background:var(--card2)}
+.cmd-item:hover{border-color:var(--bd2);background:var(--in)}
+
+.tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.tun{cursor:pointer;border-radius:15px;padding:15px;background:var(--card2);border:1px solid var(--bd);transition:border-color .16s,background .16s;position:relative;min-width:0}
+.tun:hover{border-color:var(--bd2);background:var(--in)}
+.tun.on{border-color:var(--g2);box-shadow:0 0 0 1px var(--g2)}
+.tun .th{display:flex;align-items:center;gap:9px;margin-bottom:9px}
+.tun .tn{font-weight:900;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.tun .tm{display:flex;flex-wrap:wrap;gap:5px}
+.tun .ts{display:flex;justify-content:space-between;margin-top:9px;font-size:11px;color:var(--mu)}
+.tadd{display:grid;place-items:center;text-align:center;border-style:dashed;color:var(--mu);font-weight:800;min-height:112px}
+.tadd .plus{width:38px;height:38px;margin:0 auto 6px;border-radius:11px;display:grid;place-items:center;font-size:22px;color:#171204;background:linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g3))}
 .tsel{max-width:200px}
 body.trkh .tbl th:nth-child(n+4),body.trkh #trStats,body.trkh #trDays{display:none}
-.presets{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
-.pcard{cursor:pointer;text-align:right;padding:13px 15px;border-radius:16px;background:var(--glass2);border:1px solid var(--gbd);transition:border-color .2s,transform .15s,box-shadow .2s}
-.pcard:hover{border-color:var(--edge);transform:translateY(-2px)}.pcard.on{border-color:var(--g2);box-shadow:0 0 0 1px var(--g2),0 8px 26px rgba(212,175,55,.16)}
-.pcard b{display:block;font-size:12.5px;margin-bottom:3px}.pcard small{color:var(--mu);font-size:11px;display:block}
-.sptabs{display:flex;gap:8px;flex-wrap:wrap;padding:6px;border-radius:18px;background:var(--glass2);border:1px solid var(--gbd);box-shadow:var(--gin)}
-.sptabs button{flex:1;min-width:150px;border:0!important;border-radius:13px!important;background:transparent;box-shadow:none;backdrop-filter:none;padding:10px 14px;color:var(--mu);font-weight:800;display:inline-flex;align-items:center;justify-content:center;gap:8px}
-.sptabs button:hover{transform:none;box-shadow:none;background:rgba(212,175,55,.08);color:var(--tx)}
-.sptabs button.on{color:#1a1406!important;background:linear-gradient(180deg,rgba(255,255,255,.35),rgba(255,255,255,0) 50%),linear-gradient(135deg,#fbe9a2,#e6c35c 30%,#d4af37 60%,#a67c1b)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 6px 18px rgba(212,175,55,.32)!important}
-.sppane{display:none;flex-direction:column;gap:18px;animation:fade .25s ease}.sppane.on{display:flex}
-.hled{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:800;padding:3px 10px;border-radius:99px;border:1px solid var(--bd);background:var(--card2)}
+
+.presets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.pcard{cursor:pointer;text-align:right;padding:12px 14px;border-radius:13px;background:var(--card2);border:1px solid var(--bd);transition:border-color .16s}
+.pcard:hover{border-color:var(--bd2)}.pcard.on{border-color:var(--g2);box-shadow:0 0 0 1px var(--g2)}
+.pcard b{display:block;font-size:12px;margin-bottom:3px}.pcard small{color:var(--mu);font-size:11px;display:block}
+.sptabs{display:flex;gap:6px;flex-wrap:wrap;padding:5px;border-radius:14px;background:var(--card2);border:1px solid var(--bd)}
+.sptabs button{flex:1 1 150px;border:0;border-radius:10px;background:transparent;padding:9px 12px;color:var(--mu);font-weight:800}
+.sptabs button:hover{background:var(--track);color:var(--tx)}
+.sptabs button.on{color:#171204;background:linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g3))}
+.sppane{display:none;flex-direction:column;gap:16px;animation:fade .22s ease}.sppane.on{display:flex}
+.hled{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:800;padding:3px 10px;border-radius:99px;border:1px solid var(--bd);background:var(--card2)}
 .hled i{width:7px;height:7px;border-radius:50%;background:var(--bad)}.hled.ok i{background:var(--ok);box-shadow:0 0 8px var(--ok)}
-.spbadge{background:linear-gradient(135deg,rgba(247,224,138,.22),rgba(166,124,27,.14));color:var(--g1);border:1px solid var(--bd2)}
+.spbadge{background:rgba(212,175,55,.14);color:var(--g1);border:1px solid var(--bd2)}
 :root[data-theme=light] .spbadge{color:var(--g3)}
-.dtl li.clk{cursor:pointer;border-radius:10px;padding:10px 8px;transition:background .15s}.dtl li.clk:hover{background:var(--track)}
-@media(max-width:900px){.presets{grid-template-columns:1fr 1fr}.sptabs button{min-width:110px;font-size:12px}}
-/* expandable field guides (downward arrow under each section) */
+
 .hlp{margin-top:auto;padding-top:8px;border-top:1px dashed var(--bd)}
-.hlp summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;padding:5px 10px;border-radius:10px;
- color:var(--mu);font-size:11.5px;font-weight:700;user-select:none;transition:background .2s,color .2s}
+.hlp summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;padding:4px 8px;border-radius:8px;color:var(--mu);font-size:11px;font-weight:700;user-select:none}
 .hlp summary::-webkit-details-marker{display:none}
-.hlp summary:hover,.hlp[open] summary{color:var(--g1);background:rgba(212,175,55,.09)}
+.hlp summary:hover,.hlp[open] summary{color:var(--g1);background:rgba(212,175,55,.08)}
 :root[data-theme=light] .hlp summary:hover,:root[data-theme=light] .hlp[open] summary{color:var(--g3)}
-.hlp summary svg{flex:none;transition:transform .25s cubic-bezier(.2,.8,.2,1);opacity:.85}
-.hlp[open] summary svg{transform:rotate(180deg);opacity:1}
-.hlpb{margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(212,175,55,.055);border:1px solid var(--bd);
- font-size:11.8px;line-height:1.85;color:var(--tx);animation:hlpIn .22s ease}
-:root[data-theme=light] .hlpb{background:rgba(184,134,11,.06)}
+.hlp summary svg{flex:none;transition:transform .2s}
+.hlp[open] summary svg{transform:rotate(180deg)}
+.hlpb{margin-top:7px;padding:9px 11px;border-radius:10px;background:var(--in);border:1px solid var(--bd);font-size:11.5px;line-height:1.8;color:var(--tx)}
 .hlpb p{margin:0 0 5px}.hlpb p:last-child{margin:0}
-.hlpb b{color:var(--g1);font-weight:800}:root[data-theme=light] .hlpb b{color:var(--g3)}
-.hlpb code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;padding:1px 5px;border-radius:6px;background:rgba(0,0,0,.28);color:var(--g1);direction:ltr;unicode-bidi:isolate}
-:root[data-theme=light] .hlpb code{background:rgba(166,124,27,.12);color:var(--g3)}
-@keyframes hlpIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
-/* smart tunnel studio (v6.0 clean pro) */
-.sm-topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:18px 22px}
-.sm-tleft{display:flex;align-items:center;gap:14px;min-width:0}
-.sm-tleft .orb{width:46px;height:46px}
-.sm-title{font-size:18px;font-weight:900;margin:0;line-height:1.3}
+.hlpb b{color:var(--g1)}:root[data-theme=light] .hlpb b{color:var(--g3)}
+.hlpb code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;padding:1px 5px;border-radius:5px;background:rgba(255,255,255,.06);color:var(--g1);direction:ltr;unicode-bidi:isolate}
+
+/* Smart Tunnel Studio */
+.sm-topbar{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:18px 20px}
+.sm-tleft{display:flex;align-items:center;gap:13px;min-width:0}
+.sm-tleft .orb{width:44px;height:44px}
+.sm-title{font-size:17px;font-weight:900;margin:0;line-height:1.3}
 .sm-sub{font-size:12px;color:var(--mu);margin-top:2px}
-.sm-sw{display:inline-flex;gap:4px;padding:4px;border-radius:14px;background:var(--in);border:1px solid var(--gbd);box-shadow:inset 0 1px 3px rgba(0,0,0,.22)}
-.sm-sw button{border:0!important;border-radius:10px!important;background:transparent;box-shadow:none;backdrop-filter:none;padding:8px 16px;font-size:12.5px;color:var(--mu);font-weight:800}
-.sm-sw button:hover{transform:none;box-shadow:none;color:var(--tx);background:rgba(212,175,55,.08)}
-.sm-sw button.on{color:#1a1406!important;background:linear-gradient(180deg,rgba(255,255,255,.35),rgba(255,255,255,0) 50%),linear-gradient(135deg,#fbe9a2,#e6c35c 35%,#d4af37 65%,#a67c1b)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 4px 14px rgba(212,175,55,.35)!important}
-.sm-meta{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding-top:14px;margin-top:14px;border-top:1px dashed var(--bd)}
-.sm-sec{display:flex;flex-direction:column;gap:16px}
-.sm-bridge{display:grid;grid-template-columns:1fr auto 1fr;gap:14px;align-items:center}
-.sm-node{padding:16px 18px;border-radius:18px;background:var(--glass2);border:1px solid var(--gbd);box-shadow:var(--gin);display:flex;flex-direction:column;gap:10px;transition:border-color .2s}
-.sm-node:focus-within{border-color:var(--edge)}
+.sm-sw{display:inline-flex;flex-wrap:wrap;gap:4px;padding:4px;border-radius:12px;background:var(--in);border:1px solid var(--bd)}
+.sm-sw button{border:0;border-radius:9px;background:transparent;padding:7px 14px;min-height:32px;font-size:12px;color:var(--mu);font-weight:800}
+.sm-sw button.on{color:#171204;background:linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g3))}
+.sm-meta{display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding-top:12px;margin-top:12px;border-top:1px dashed var(--bd)}
+.sm-sec{display:flex;flex-direction:column;gap:14px}
+.sm-bridge{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:12px;align-items:center}
+.sm-node{padding:14px 16px;border-radius:14px;background:var(--card2);border:1px solid var(--bd);display:flex;flex-direction:column;gap:9px}
 .sm-nh{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.sm-nt{display:flex;align-items:center;gap:9px;font-weight:900;font-size:13.5px}
-.sm-nic{width:30px;height:30px;border-radius:10px;display:grid;place-items:center;background:rgba(212,175,55,.14);color:var(--g1);border:1px solid var(--bd2)}
-:root[data-theme=light] .sm-nic{color:var(--g3)}
-.sm-arrow{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;color:var(--g1);background:var(--glass2);border:1px solid var(--bd2);font-size:16px;font-weight:900;flex:none}
-:root[data-theme=light] .sm-arrow{color:var(--g3)}
-.sm-sshbar{padding:14px 18px;border-radius:18px;background:rgba(212,175,55,.045);border:1px solid var(--bd);display:flex;flex-direction:column;gap:10px}
-.sm-sshgrid{display:grid;grid-template-columns:100px 120px 1fr auto;gap:10px;align-items:end}
-.sm-f{display:flex;flex-direction:column;gap:6px;min-width:0}
+.sm-nt{display:flex;align-items:center;gap:8px;font-weight:900;font-size:13px}
+.sm-nic{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:rgba(212,175,55,.12);border:1px solid var(--bd2)}
+.sm-arrow{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:var(--g1);background:var(--card2);border:1px solid var(--bd2);font-size:15px;font-weight:900;flex:none}
+.sm-sshbar{padding:14px 16px;border-radius:14px;background:var(--card2);border:1px solid var(--bd);display:flex;flex-direction:column;gap:10px}
+.sm-sshgrid{display:grid;grid-template-columns:100px 115px minmax(0,1fr) auto;gap:10px;align-items:end}
+.sm-f{display:flex;flex-direction:column;gap:5px;min-width:0}
 .sm-f label{font-size:11.5px;color:var(--mu);font-weight:700}
-.sm-sshfoot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:11.8px;color:var(--mu)}
+.sm-sshfoot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--mu)}
 .sm-secbadge{display:inline-flex;align-items:center;gap:6px;color:var(--mu);font-size:11.5px}
 .sm-secbadge svg{color:var(--ok);flex:none}
-.sm-methods{display:flex;flex-wrap:wrap;gap:8px}
-.sm-methods button{padding:9px 15px;border-radius:12px;font-size:12.5px;font-weight:800;color:var(--mu);background:var(--in);border:1px solid var(--gbd);box-shadow:none;backdrop-filter:none}
-.sm-methods button:hover{color:var(--tx);border-color:var(--edge);transform:translateY(-1px)}
-.sm-methods button.on{color:#1a1406!important;border-color:rgba(255,240,190,.6)!important;background:linear-gradient(180deg,rgba(255,255,255,.35),rgba(255,255,255,0) 50%),linear-gradient(135deg,#fbe9a2,#e6c35c 35%,#d4af37 65%,#a67c1b)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 4px 14px rgba(212,175,55,.32)!important}
-.sm-mhint{font-size:12px;color:var(--mu);padding:8px 12px;border-radius:12px;background:var(--in);border:1px solid var(--bd)}
-.sm-fields{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
-.sm-fields3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
-.sm-toggles{display:flex;flex-wrap:wrap;gap:10px;padding-top:4px}
-.sm-tpill{display:inline-flex;align-items:center;gap:8px;padding:7px 13px;border-radius:99px;background:var(--in);border:1px solid var(--bd);font-size:12px;cursor:pointer;user-select:none;transition:border-color .2s}
-.sm-tpill:hover{border-color:var(--bd2)}
+.sm-methods{display:flex;flex-wrap:wrap;gap:7px}
+.sm-methods button{padding:7px 13px;min-height:34px;border-radius:10px;font-size:12px;font-weight:800;color:var(--mu);background:var(--in);border:1px solid var(--bd)}
+.sm-methods button.on{color:#171204;border-color:transparent;background:linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g3))}
+.sm-mhint{font-size:12px;color:var(--mu);padding:8px 12px;border-radius:10px;background:var(--in);border:1px solid var(--bd)}
+.sm-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px}
+.sm-fields2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.sm-toggles{display:flex;flex-wrap:wrap;gap:8px}
+.sm-tpill{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border-radius:10px;background:var(--in);border:1px solid var(--bd);font-size:12px;cursor:pointer;user-select:none}
 .sm-tpill input{accent-color:var(--g2);width:15px;height:15px;margin:0;cursor:pointer}
-.sm-cta{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:14px;border-top:1px dashed var(--bd)}
-.sm-krow{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
-.sm-kp{padding:12px 14px;border-radius:16px;background:var(--glass2);border:1px solid var(--gbd);text-align:center}
-.sm-kp .l{font-size:11px;color:var(--mu)}.sm-kp .v{font-size:17px;font-weight:900;margin-top:2px}
-.sm-help{margin-top:4px}.sm-help summary{justify-content:flex-start;display:inline-flex;padding:4px 10px}
-@media(max-width:960px){.sm-bridge{grid-template-columns:1fr}.sm-arrow{margin:0 auto;transform:rotate(90deg)}.sm-sshgrid{grid-template-columns:1fr 1fr}.sm-fields{grid-template-columns:1fr 1fr}.sm-fields3{grid-template-columns:1fr}.sm-krow{grid-template-columns:repeat(2,1fr)}}
-@media(max-width:560px){.sm-sshgrid,.sm-fields{grid-template-columns:1fr}}
-.sm-advbar{display:grid;grid-template-columns:1fr auto 1fr 1fr auto;gap:10px;align-items:end}
-.sm-resgrid{display:grid;grid-template-columns:1.25fr 1fr;gap:16px;align-items:start}
+.sm-cta{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:12px;border-top:1px dashed var(--bd)}
+.sm-advbar{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) minmax(0,1fr) auto;gap:10px;align-items:end}
+.sm-resgrid{display:grid;grid-template-columns:1.2fr minmax(0,1fr);gap:16px;align-items:start}
 .sm-tel{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px}
-.sm-tel .chip{font-size:11.5px;padding:3px 10px}
-.sm-div{height:1px;border:0;border-top:1px dashed var(--bd);margin:14px 0}
+.sm-div{height:1px;border:0;border-top:1px dashed var(--bd);margin:12px 0}
 .sm-rank{display:flex;flex-direction:column;gap:8px}
-.sm-ritem{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:15px;background:var(--in);border:1px solid var(--gbd);cursor:pointer;transition:border-color .18s,background .18s,transform .15s}
-.sm-ritem:hover{border-color:var(--edge);transform:translateX(-2px)}
-.sm-ritem.on{border-color:var(--g2);background:rgba(212,175,55,.11);box-shadow:0 0 0 1px var(--g2)}
+.sm-ritem{display:flex;align-items:center;gap:12px;padding:11px 13px;border-radius:13px;background:var(--in);border:1px solid var(--bd);cursor:pointer;transition:border-color .16s}
+.sm-ritem:hover{border-color:var(--bd2)}.sm-ritem.on{border-color:var(--g2);background:rgba(212,175,55,.09)}
 .sm-rinfo{flex:1;min-width:0}
-.sm-rtitle{font-weight:800;font-size:13px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.sm-rtitle{font-weight:800;font-size:12.5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .sm-rwhy{font-size:11.5px;color:var(--mu);margin-top:3px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.sm-rbar{height:4px;border-radius:99px;background:var(--track);overflow:hidden;margin-top:7px}
+.sm-rbar{height:4px;border-radius:99px;background:var(--track);overflow:hidden;margin-top:6px}
 .sm-rbar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--g3),var(--g1))}
-.sm-rbar.hi i{background:linear-gradient(90deg,#059669,#34d399)}
+.sm-rbar.hi i{background:linear-gradient(90deg,#16a34a,#4ade80)}
 .sm-rbar.lo i{background:linear-gradient(90deg,#dc2626,#f87171)}
-.sm-fields2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-@media(max-width:1050px){.sm-advbar{grid-template-columns:1fr 1fr}.sm-advbar .sm-arrow{display:none}.sm-resgrid{grid-template-columns:1fr}}
-@media(max-width:560px){.sm-advbar,.sm-fields2{grid-template-columns:1fr}}
-/* smart tunnel studio */
-.smscore{display:inline-flex;align-items:center;justify-content:center;min-width:54px;padding:4px 10px;border-radius:99px;font-weight:900;font-size:13px;background:var(--track);color:var(--g1);border:1px solid var(--bd2)}
+.smscore{display:inline-flex;align-items:center;justify-content:center;min-width:52px;padding:4px 9px;border-radius:99px;font-weight:900;font-size:12.5px;background:var(--card2);color:var(--g1);border:1px solid var(--bd2)}
 :root[data-theme=light] .smscore{color:var(--g3)}
-.smscore.hi{background:rgba(52,211,153,.14);color:var(--ok);border-color:rgba(52,211,153,.4)}
-.smscore.lo{background:rgba(248,113,113,.12);color:var(--bad);border-color:rgba(248,113,113,.35)}
-.smwin{border:1px solid var(--g2)!important;box-shadow:var(--gin),0 0 0 1px var(--g2),0 18px 50px rgba(212,175,55,.18)!important}
-.smrow{cursor:pointer;transition:background .15s}.smrow.on td{background:rgba(212,175,55,.14)!important}
-.smwarn{padding:10px 14px;border-radius:14px;background:rgba(251,191,36,.10);border:1px solid rgba(251,191,36,.32);color:var(--warn);font-size:12.5px;margin-top:8px}
+.smscore.hi{background:var(--okbg);color:var(--ok);border-color:var(--okbd)}
+.smscore.lo{background:var(--badbg);color:var(--bad);border-color:var(--badbd)}
+.smwin{border-color:var(--g2)}
+.smwarn{padding:9px 13px;border-radius:11px;background:var(--warnbg);border:1px solid rgba(245,158,11,.32);color:var(--warn);font-size:12px;margin-top:8px}
+
+/* ================= RESPONSIVE & MOBILE NAV ================= */
+.bnav{display:none}.mobrand{display:none;align-items:center;gap:10px}.mobrand .logo{width:36px;height:36px;border-radius:10px}
+@media(max-width:1180px){
+ .topo-grid{grid-template-columns:1fr;gap:16px}
+ .topo-lat{border-inline-start:0;border-top:1px dashed var(--bd);padding-top:12px;flex-direction:row;gap:14px}
+ .grid4{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .mgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:920px){
+ .app{grid-template-columns:1fr}.side{display:none}.main{padding:14px 14px 92px}
+ .mobrand{display:flex}
+ .bnav{display:flex;position:fixed;bottom:0;left:0;right:0;z-index:45;background:var(--side);border-top:1px solid var(--bd);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+ .bnav a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:5px 2px;color:var(--mu);text-decoration:none;font-size:9.5px;font-weight:700;border-radius:10px}
+ .bnav a.on{color:var(--g1);background:rgba(212,175,55,.12)}:root[data-theme=light] .bnav a.on{color:var(--g3)}
+ .split-live,.grid2,.roles,.sm-resgrid{grid-template-columns:1fr}
+ .mbox.wide{grid-column:auto}
+ .sm-bridge{grid-template-columns:1fr}.sm-arrow{margin:0 auto;transform:rotate(90deg)}
+ .sm-sshgrid,.sm-fields,.sm-advbar{grid-template-columns:1fr 1fr}
+ .sm-advbar .sm-arrow{display:none}
+ .presets{grid-template-columns:1fr 1fr}
+}
+@media(max-width:600px){
+ .topo-stage{grid-template-columns:1fr}.topo-lines{display:none}
+ .bw-pair{grid-template-columns:1fr}.mgrid,.sm-sshgrid,.sm-fields,.sm-fields2,.sm-advbar{grid-template-columns:1fr}
+ .cmd-btn{display:none}.card{padding:15px}.ptitle{font-size:18px}#cBw{height:210px}.hide-sm{display:none}
+}
 </style></head><body>
-<div class="orbs"><i></i><i></i><i></i><i></i></div>
 <div class="app">
 <aside class="side">
  <div class="brand">
   <div class="logo"><i class="lgm"></i></div>
-  <div><div class="bname gt">Over-Tun</div><div class="bteam">OVERAL-TEAM</div></div>
+  <div style="min-width:0;flex:1">
+   <div class="bname gt">Over-Tun</div>
+   <div class="bteam"><span>OVERAL-TEAM</span><span class="vpill num" id="sfVerTop">v6.0</span></div>
+  </div>
  </div>
- <nav class="menu" id="menu"></nav>
- <a class="support" href="https://t.me/OveralTeam" target="_blank" rel="noopener" style="margin:16px 0 14px"><span class="tgi"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9.04 15.47 8.9 19.4c.38 0 .55-.17.75-.36l1.8-1.72 3.73 2.73c.68.38 1.17.18 1.35-.63l2.45-11.47c.25-1.01-.37-1.41-1.03-1.17L3.5 11.24c-.98.39-.97.94-.17 1.18l3.69 1.15 8.56-5.4c.4-.27.77-.12.47.15z"/></svg></span><span><b>پشتیبانی تلگرام</b><small>@OveralTeam</small></span><span class="arr">‹</span></a>
- <div class="side-foot">
-  <div class="row"><span>وضعیت</span><b id="sfState">—</b></div>
-  <div class="row"><span>سرور</span><b id="sfRole">—</b></div>
-  <div class="row"><span>نسخه</span><b class="num" id="sfVer">—</b></div>
+
+ <div class="nav-grp">
+  <div class="nav-glbl">نمای کلی · OVERVIEW</div>
+  <nav class="menu" id="menuOverview"></nav>
+ </div>
+ <div class="nav-grp">
+  <div class="nav-glbl">مدیریت تانل · TUNNEL</div>
+  <nav class="menu" id="menuTunnel"></nav>
+ </div>
+ <div class="nav-grp">
+  <div class="nav-glbl">سیستم و پایش · SYSTEM</div>
+  <nav class="menu" id="menuSystem"></nav>
+ </div>
+
+ <div class="side-bot">
+  <a class="support" href="https://t.me/OveralTeam" target="_blank" rel="noopener">
+   <span class="tgi"><svg width="18" height="18" viewBox="0 0 24 24"><path fill="currentColor" d="M9.04 15.47 8.9 19.4c.38 0 .55-.17.75-.36l1.8-1.72 3.73 2.73c.68.38 1.17.18 1.35-.63l2.45-11.47c.25-1.01-.37-1.41-1.03-1.17L3.5 11.24c-.98.39-.97.94-.17 1.18l3.69 1.15 8.56-5.4c.4-.27.77-.12.47.15z"/></svg></span>
+   <span><b>پشتیبانی تلگرام</b><small>@OveralTeam</small></span>
+   <span class="arr">‹</span>
+  </a>
+  <div class="side-foot">
+   <div class="row"><span>وضعیت لینک</span><b id="sfState">—</b></div>
+   <div class="row"><span>نقش سرور</span><b id="sfRole">—</b></div>
+   <div class="row"><span>نسخه هسته</span><b class="num" id="sfVer">v6.0</b></div>
+  </div>
+  <div class="side-actions">
+   <button id="thSideBtn" onclick="$('thBtn').click()">🌓 تغییر تم</button>
+   <button class="danger" onclick="logout()">خروج</button>
+  </div>
  </div>
 </aside>
+
 <div class="main">
  <header class="top">
-  <div class="mobrand"><div class="logo"><i class="lgm"></i></div></div>
-  <div style="min-width:0;flex:1"><h1 class="ptitle" id="pTitle">داشبورد</h1><div class="psub" id="pSub"></div></div>
+  <div class="top-left">
+   <div class="mobrand"><div class="logo"><i class="lgm"></i></div></div>
+   <div style="min-width:0">
+    <h1 class="ptitle"><span id="pTitle">داشبورد</span><span class="chip hl" id="topRoleChip">Over-Tun</span></h1>
+    <div class="psub" id="pSub">وضعیت لحظه‌ای تانل و توپولوژی شبکه</div>
+   </div>
+  </div>
   <div class="tools">
+   <button class="cmd-btn" onclick="openCmd()" title="جستجوی سریع (Ctrl+K)">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <span>جستجو</span>
+    <span class="kbd">Ctrl K</span>
+   </button>
+   <button onclick="manualRefresh()" title="بروزرسانی لحظه‌ای">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8M21 3v5h-5"/></svg>
+    <span class="hide-sm">بروزرسانی</span>
+   </button>
    <span class="pill"><span class="dot" id="hdDot"></span><span id="hdTxt">…</span></span>
-   <a class="icon btn tgbtn" href="https://t.me/OveralTeam" target="_blank" rel="noopener" title="پشتیبانی تلگرام" aria-label="پشتیبانی تلگرام"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9.04 15.47 8.9 19.4c.38 0 .55-.17.75-.36l1.8-1.72 3.73 2.73c.68.38 1.17.18 1.35-.63l2.45-11.47c.25-1.01-.37-1.41-1.03-1.17L3.5 11.24c-.98.39-.97.94-.17 1.18l3.69 1.15 8.56-5.4c.4-.27.77-.12.47.15z"/></svg></a>
-   <button class="icon" id="thBtn" title="تغییر تم" aria-label="تغییر تم"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
-   <button class="icon" onclick="logout()" title="خروج" aria-label="خروج"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></button>
+   <button class="icon" id="thBtn" title="تغییر تم تاریک / روشن"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
   </div>
  </header>
 
- <!-- ===================== DASHBOARD ===================== -->
+ <!-- ===================== DASHBOARD (TOPOLOGY + TELEMETRY) ===================== -->
  <section class="page" id="p-dash">
-  <div class="card hero glowtop">
-   <div class="orbw"><div class="orb" id="orb"></div>
-    <div><div class="htitle" id="hTitle">در حال بارگذاری…</div><div class="hsub" id="hSub"></div><div class="chips" id="hChips"></div></div></div>
-   <div class="kpis">
-    <div class="kpi"><div class="l">پینگ</div><div class="v num" id="kPing">—</div></div>
-    <div class="kpi"><div class="l">مدت اتصال</div><div class="v num" id="kUp">—</div></div>
-    <div class="kpi"><div class="l" id="kConnL">کاربران فعال</div><div class="v num" id="kConn">—</div></div>
-    <div class="kpi"><div class="l">ری‌استارت</div><div class="v num" id="kRs">—</div></div>
-    <div class="kpi"><div class="l">کل قطعی</div><div class="v num" id="kDown">—</div></div>
+  <div class="card topo-card glowtop">
+   <div class="topo-grid">
+    <div class="topo-status">
+     <div class="orb idle" id="orb">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>
+     </div>
+     <div style="min-width:0">
+      <div class="st-lbl">وضعیت تانل · Tunnel Status</div>
+      <div class="st-val idle" id="hTitle">در حال بررسی…</div>
+      <div class="st-sub" id="hSub">—</div>
+     </div>
+    </div>
+
+    <div class="topo-stage">
+     <div class="topo-hub">
+      <div class="hub-ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg></div>
+      <div class="hub-name" id="hubRole">سرور محلی</div>
+      <div class="hub-ip num" id="hubIp">—</div>
+     </div>
+     <div class="topo-lines"><svg id="topoSvg" viewBox="0 0 220 150" preserveAspectRatio="none"></svg></div>
+     <div class="topo-peers" id="topoPeers">
+      <div class="empty" style="padding:8px">هنوز تانلی ساخته نشده است</div>
+     </div>
+    </div>
+
+    <div class="topo-lat">
+     <div class="lat-lbl">تأخیر · Latency</div>
+     <div class="lat-val num" id="kPing">—</div>
+     <span class="lat-badge" id="latBadge">در انتظار</span>
+    </div>
+   </div>
+
+   <div class="topo-foot">
+    <div class="chips" id="hChips"></div>
+    <div class="chips">
+     <span class="chip">مدت اتصال: <b class="num" id="kUp">—</b></span>
+     <span class="chip">ری‌استارت: <b class="num" id="kRs">0</b></span>
+     <span class="chip">کل قطعی: <b class="num" id="kDown">0s</b></span>
+    </div>
    </div>
   </div>
-  <div class="card" id="dTunCard" hidden><div class="ch"><h2>تانل‌ها</h2><a href="#tunnel" class="mu small">مدیریت ←</a></div><ul class="dtl" id="dTun"></ul></div>
-  <div class="grid4" id="gauges"></div>
+
+  <div class="split-live">
+   <div class="card">
+    <div class="lcard-head">
+     <div>
+      <h2 id="bwCardTitle">ترافیک زنده · Live Traffic</h2>
+      <div class="mu small" id="bwCardSub">نرخ لحظه‌ای تبادل داده روی تانل</div>
+     </div>
+     <div class="lcard-ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"/></svg></div>
+    </div>
+    <div class="bw-pair">
+     <div class="bw-col">
+      <div class="bl"><i style="background:var(--dl)"></i><span id="dlL">دریافت (Download)</span></div>
+      <div class="bv num" style="color:var(--dl)"><span id="dlV">0</span> <span style="font-size:14px;font-weight:700" id="dlU">Mbps</span></div>
+     </div>
+     <div class="bw-col">
+      <div class="bl"><i style="background:var(--ul)"></i><span id="ulL">ارسال (Upload)</span></div>
+      <div class="bv num" style="color:var(--ul)"><span id="ulV">0</span> <span style="font-size:14px;font-weight:700" id="ulU">Mbps</span></div>
+     </div>
+    </div>
+    <div class="lcard-foot">
+     <span>حجم کل انتقالی: <b class="num" id="totXfer">—</b></span>
+     <span class="num" id="totSplit"></span>
+    </div>
+   </div>
+
+   <div class="card">
+    <div class="lcard-head">
+     <div>
+      <h2 id="kConnL">کاربران فعال · Connections</h2>
+      <div class="mu small" id="kConnSub">تعداد IPهای یکتای متصل به اینباندها</div>
+     </div>
+     <div class="lcard-ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></div>
+    </div>
+    <div class="conn-big num" id="kConn">0</div>
+    <div class="lcard-foot">
+     <span>پیک ۲.۵ دقیقه: <b class="num" id="pkConn">0</b></span>
+     <span class="num" id="actPortsChip">0 پورت فعال</span>
+    </div>
+   </div>
+  </div>
+
   <div class="card">
-   <div class="ch"><h2 id="bwTitle">ترافیک زنده تانل</h2><div class="legend"><span><i style="background:var(--dl)"></i>دریافت</span><span><i style="background:var(--ul)"></i>ارسال</span><span class="live">LIVE</span></div></div>
+   <div class="ch">
+    <div>
+     <h2 id="bwTitle">نمودار پهنای باند زنده · Tunnel Traffic Throughput</h2>
+     <div class="mu small">سرعت دریافت و ارسال بر حسب زمان واقعی</div>
+    </div>
+    <div class="row">
+     <div class="legend"><span><i style="background:var(--dl)"></i>دریافت</span><span><i style="background:var(--ul)"></i>ارسال</span></div>
+     <span class="live">LIVE</span>
+     <div class="rseg" id="bwRange">
+      <button data-sec="30">30S</button>
+      <button data-sec="90">90S</button>
+      <button data-sec="150" class="on">ALL</button>
+     </div>
+    </div>
+   </div>
    <div class="cbox"><canvas id="cBw"></canvas><div class="tip" id="tip"></div></div>
   </div>
+
+  <div class="grid4" id="gauges"></div>
+
   <div class="grid2">
-   <div class="card"><div class="ch"><h2>پینگ تا سرور مقابل</h2><span class="mu small num" id="pingAvg"></span></div><div class="cbox"><canvas id="cLat"></canvas></div></div>
-   <div class="card"><div class="ch"><h2>آخرین رویدادها</h2><a href="#logs" onclick="setTimeout(()=>logTab('ev'),50)" class="mu small">همه ←</a></div><ul class="tl" id="dEv"></ul></div>
+   <div class="card"><div class="ch"><h2>نوسان پینگ تا سرور مقابل</h2><span class="mu small num" id="pingAvg"></span></div><div class="cbox"><canvas id="cLat"></canvas></div></div>
+   <div class="card"><div class="ch"><h2>آخرین رویدادهای اتصال</h2><a href="#logs" onclick="setTimeout(()=>logTab('ev'),50)" class="mu small">مشاهده همه ←</a></div><ul class="tl" id="dEv"></ul></div>
   </div>
  </section>
 
  <!-- ===================== TRAFFIC ===================== -->
  <section class="page" id="p-traffic">
   <div class="grid4" id="trStats">
-   <div class="card stat"><div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 4v13M6 11l6 6 6-6M5 20h14"/></svg></div><div class="l">دانلود کاربران امروز</div><div class="v num gt" id="tTodayD">—</div><div class="s" id="tTodayU"></div></div>
-   <div class="card stat"><div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></div><div class="l">۷ روز اخیر</div><div class="v num" id="tWeek">—</div><div class="s" id="tWeekS"></div></div>
-   <div class="card stat"><div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 3v18h18M7 15l4-4 3 3 5-6"/></svg></div><div class="l">کل مصرف</div><div class="v num" id="tTotal">—</div><div class="s" id="tSince"></div></div>
-   <div class="card stat"><div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/></svg></div><div class="l">کاربران فعال الان (IP یکتا)</div><div class="v num" id="tConns">—</div><div class="s" id="tPorts"></div></div>
+   <div class="card stat"><div class="ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 4v13M6 11l6 6 6-6M5 20h14"/></svg></div><div class="l">دانلود کاربران امروز</div><div class="v num gt" id="tTodayD">—</div><div class="s" id="tTodayU"></div></div>
+   <div class="card stat"><div class="ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></div><div class="l">۷ روز اخیر</div><div class="v num" id="tWeek">—</div><div class="s" id="tWeekS"></div></div>
+   <div class="card stat"><div class="ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 3v18h18M7 15l4-4 3 3 5-6"/></svg></div><div class="l">کل مصرف</div><div class="v num" id="tTotal">—</div><div class="s" id="tSince"></div></div>
+   <div class="card stat"><div class="ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/></svg></div><div class="l">کاربران فعال الان (IP یکتا)</div><div class="v num" id="tConns">—</div><div class="s" id="tPorts"></div></div>
   </div>
   <div class="card" id="trDays">
    <div class="ch"><h2>مصرف ۱۴ روز اخیر</h2><div class="legend"><span><i style="background:var(--dl)"></i>دانلود کاربران</span><span><i style="background:var(--ul)"></i>آپلود کاربران</span></div></div>
@@ -4971,38 +5138,38 @@ body.trkh .tbl th:nth-child(n+4),body.trkh #trStats,body.trkh #trDays{display:no
    <div class="ch"><h2>مصرف هر پورت (اینباند)</h2><button class="small danger" onclick="resetTraffic()">صفر کردن آمار</button></div>
    <div class="tw"><table class="tbl"><thead><tr><th>پورت</th><th>تانل</th><th id="thU">کاربران (IP)</th><th>امروز ↓</th><th>امروز ↑</th><th>۷ روز</th><th>کل</th><th>سهم مصرف</th></tr></thead><tbody id="tRows"></tbody></table></div>
   </div>
-  <div class="note"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="flex:none;color:var(--g2)"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/></svg>
-   <div id="tNote">«کاربران» یعنی تعداد IP یکتای وصل‌شده (هر گوشی ده‌ها اتصال TCP باز می‌کند، پس اتصال‌ها کاربر حساب نمی‌شوند؛ چند نفر پشت یک مودم یک IP حساب می‌شوند). این اعداد <b>ترافیک واقعی کاربران</b> روی هر پورت است؛ همان عددی که پنل x-ui نشان می‌دهد. سربار خود تانل روی دانلودهای بزرگ حدود <b>۰.۱۵٪</b> است و تانل مصرف جداگانه‌ای ندارد. توجه: چون سرور ایران واسطه است، شرکت سرور ممکن است ورود و خروج را جدا حساب کند.</div></div>
+  <div class="note"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="flex:none;color:var(--g2)"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/></svg>
+   <div id="tNote">«کاربران» یعنی تعداد IP یکتای وصل‌شده. این اعداد <b>ترافیک واقعی کاربران</b> روی هر پورت است؛ همان عددی که پنل x-ui نشان می‌دهد.</div></div>
  </section>
 
  <!-- ===================== TUNNEL ===================== -->
  <section class="page" id="p-tunnel">
   <div class="card glowtop" id="tunList" hidden>
-   <div class="ch"><h2>تانل‌های این سرور</h2><span class="mu small">روی هر تانل بزنید تا مدیریتش باز شود</span></div>
+   <div class="ch"><h2>تانل‌های استاندارد این سرور</h2><span class="mu small">روی هر تانل بزنید تا تنظیماتش باز شود</span></div>
    <div class="tgrid" id="tunGrid"></div>
   </div>
   <div id="tunNew" hidden>
    <div class="card glowtop">
-    <div class="ch"><h2 id="newTitle">ساخت تانل جدید</h2><div class="row"><span class="mu small">اول روی سرور ایران بسازید، بعد کد را روی سرور خارج وارد کنید</span><button class="small" id="newCancel" onclick="cancelNew()">انصراف</button></div></div>
+    <div class="ch"><h2 id="newTitle">ساخت تانل جدید</h2><div class="row"><span class="mu small">ابتدا روی سرور ایران بسازید، سپس کد را روی سرور خارج وارد کنید</span><button class="small" id="newCancel" onclick="cancelNew()">انصراف</button></div></div>
     <div class="roles">
-     <div class="rolecard" data-r="iran" onclick="pickRole('iran')"><div class="ri"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg></div><h3>سرور ایران</h3><p>کاربران به این سرور وصل می‌شوند</p></div>
-     <div class="rolecard" data-r="kharej" onclick="pickRole('kharej')"><div class="ri"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></div><h3>سرور خارج</h3><p>با کد اتصال به سرور ایران وصل می‌شود</p></div>
+     <div class="rolecard" data-r="iran" onclick="pickRole('iran')"><div class="ri"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg></div><h3>سرور ایران</h3><p>کاربران به این سرور وصل می‌شوند</p></div>
+     <div class="rolecard" data-r="kharej" onclick="pickRole('kharej')"><div class="ri"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></div><h3>سرور خارج</h3><p>با کد اتصال به سرور ایران وصل می‌شود</p></div>
     </div>
    </div>
    <div class="card" id="fIran" hidden>
     <div class="ch"><h2>تنظیمات سرور ایران</h2></div>
     <div class="mgrid">
-     <div class="mbox" data-h="wName"><div class="lbl">نام تانل</div><input class="inp" id="wName" maxlength="24" placeholder="مثلاً ابراهیم"><div class="mh">برای شناختن تانل؛ مثلاً اسم مشتری یا سرور خارج</div></div>
-     <div class="mbox wide" data-h="wMethod"><div class="lbl">روش تانل</div><div class="seg" id="wMethod"><button data-v="wss" class="on">WSS (پیشنهادی)</button><button data-v="stealth">Stealth Pro+</button><button data-v="tls">TLS</button><button data-v="quic">QUIC</button><button data-v="kcp">KCP</button></div><div class="mh" id="wMethodH">WSS (پیشنهادی): WebSocket+TLS پایدار و پرسرعت؛ سازگار با اکثر شبکه‌های ایران</div></div>
-     <div class="mbox nomode" data-h="wMode"><div class="lbl">حالت سرعت</div><div class="seg" id="wMode"><button data-v="medium">Medium</button><button data-v="turbo">Turbo</button><button data-v="advanced" class="on">Advanced</button></div><div class="mh">Advanced برای سرورهای ۲ هسته به بالا</div></div>
+     <div class="mbox" data-h="wName"><div class="lbl">نام تانل</div><input class="inp" id="wName" maxlength="24" placeholder="مثلاً germany1"><div class="mh">برای شناختن تانل در داشبورد</div></div>
+     <div class="mbox wide" data-h="wMethod"><div class="lbl">روش تانل</div><div class="seg" id="wMethod"><button data-v="wss" class="on">WSS (پیشنهادی)</button><button data-v="stealth">Stealth Pro+</button><button data-v="tls">TLS</button><button data-v="quic">QUIC</button><button data-v="kcp">KCP</button></div><div class="mh" id="wMethodH">WSS (پیشنهادی): WebSocket+TLS پایدار و پرسرعت؛ سازگار با اینترنت ایران</div></div>
+     <div class="mbox nomode" data-h="wMode"><div class="lbl">حالت سرعت</div><div class="seg" id="wMode"><button data-v="medium">Medium</button><button data-v="turbo">Turbo</button><button data-v="advanced" class="on">Advanced</button></div><div class="mh">Advanced پیش‌فرض برای حداکثر سرعت</div></div>
      <div class="mbox" data-h="wTport"><div class="lbl">پورت تانل</div><input class="inp num" id="wTport" value="443" inputmode="numeric"><div class="mh">۴۴۳ طبیعی‌ترین پورت است</div></div>
      <div class="mbox" data-h="wPorts"><div class="lbl">پورت‌های سرویس (با کاما)</div><input class="inp num" id="wPorts" placeholder="2022,2053"><div class="mh">پورت اینباندهای x-ui روی سرور خارج</div></div>
-     <div class="mbox" data-h="wSni"><div class="lbl">دامنه شما (A-Record متصل به ایران)</div><input class="inp num" id="wSni" placeholder="cdn.yourdomain.com"><div class="mh">برای گواهی معتبر Let's Encrypt، دامنه را به IP همین سرور ایران وصل کنید</div></div>
-     <div class="mbox" data-h="wCert"><div class="lbl">نوع گواهی SSL</div><div class="seg" id="wCert"><button data-v="le" class="on">Let's Encrypt (معتبر)</button><button data-v="self">خودامضا</button></div><div class="mh">در حالت Stealth گواهی معتبر Let's Encrypt الزامی و خودکار است</div></div>
-     <div class="mbox" data-h="wDecoy"><div class="lbl">سایت پوششی Fallback (اختیاری)</div><input class="inp num" id="wDecoy" placeholder="خالی = سایت شرکتی آماده"><div class="mh">در حالت Stealth اگر خالی بگذارید یک سایت واقعی آماده روی پورت ۴۴۳ نمایش داده می‌شود</div></div>
+     <div class="mbox" data-h="wSni"><div class="lbl">دامنه شما (A-Record متصل به ایران)</div><input class="inp num" id="wSni" placeholder="cdn.yourdomain.com"><div class="mh">برای گواهی Let's Encrypt دامنه را به IP ایران وصل کنید</div></div>
+     <div class="mbox" data-h="wCert"><div class="lbl">نوع گواهی SSL</div><div class="seg" id="wCert"><button data-v="le" class="on">Let's Encrypt</button><button data-v="self">خودامضا</button></div><div class="mh">در حالت Stealth گواهی Let's Encrypt الزامی است</div></div>
+     <div class="mbox" data-h="wDecoy"><div class="lbl">سایت پوششی Fallback (اختیاری)</div><input class="inp num" id="wDecoy" placeholder="خالی = سایت شرکتی آماده"><div class="mh">در Stealth روی پورت ۴۴۳ نمایش داده می‌شود</div></div>
      <div class="mbox" data-h="wUdp"><div class="lbl">UDP</div><label class="switch"><input type="checkbox" id="wUdp"><span></span>انتقال UDP هم انجام شود</label><div class="mh">فقط برای Hysteria / TUIC / WireGuard</div></div>
     </div>
-    <div class="row" style="margin-top:16px"><button class="gold" onclick="setupIran()">ساخت تانل</button></div>
+    <div class="row" style="margin-top:14px"><button class="gold" onclick="setupIran()">ساخت تانل</button></div>
    </div>
    <div class="card" id="fKharej" hidden>
     <div class="ch"><h2>اتصال سرور خارج</h2></div>
@@ -5012,7 +5179,7 @@ body.trkh .tbl th:nth-child(n+4),body.trkh #trStats,body.trkh #trDays{display:no
      <div class="mbox nomode" data-h="kMode"><div class="lbl">حالت سرعت</div><div class="seg" id="kMode"><button data-v="medium">Medium</button><button data-v="turbo">Turbo</button><button data-v="advanced" class="on">Advanced</button></div></div>
      <div class="mbox full" data-h="kCode"><div class="lbl">کد اتصال (از پنل سرور ایران)</div><textarea class="inp num" id="kCode" rows="4"></textarea></div>
     </div>
-    <div class="row" style="margin-top:16px"><button class="gold" onclick="setupKharej()">اتصال</button></div>
+    <div class="row" style="margin-top:14px"><button class="gold" onclick="setupKharej()">اتصال</button></div>
    </div>
   </div>
 
@@ -5032,126 +5199,119 @@ body.trkh .tbl th:nth-child(n+4),body.trkh #trStats,body.trkh #trDays{display:no
       <div class="mh">فقط برای نمایش است؛ اتصال تغییری نمی‌کند.</div></div>
      <div class="mbox" data-h="tMode"><div class="mt">حالت سرعت</div>
       <div class="seg" id="segMode"><button data-v="medium">Medium</button><button data-v="turbo">Turbo</button><button data-v="advanced">Advanced</button></div>
-      <div class="mh">برای همه تانل‌های این سرور اعمال می‌شود؛ روی سرور مقابل هم همین را بزنید.</div></div>
+      <div class="mh">روی سرور مقابل هم همین را بزنید.</div></div>
      <div class="mbox" data-h="tMux"><div class="mt">مالتی‌پلکسینگ (TCP Mux)</div>
-      <div class="seg" id="segMux"><button data-v="on">روشن (پیشنهادی · سرور شلوغ)</button><button data-v="off">خاموش (سوکت موازی)</button></div>
-      <div class="mh">روی <b>هر دو سرور</b> یکسان تنظیم کنید. حالت روشن از تایم‌اوت سرورهای پرکاربر جلوگیری می‌کند.</div></div>
+      <div class="seg" id="segMux"><button data-v="on">روشن</button><button data-v="off">خاموش (موازی)</button></div>
+      <div class="mh">روی <b>هر دو سرور</b> یکسان تنظیم کنید.</div></div>
      <div class="mbox" data-h="tPorts"><div class="mt">پورت‌های تانل</div>
       <div class="plist" id="pList"></div>
       <div class="row"><input id="pIn" class="inp num" inputmode="numeric" placeholder="مثلاً 2053"><button class="gold" onclick="addPort()">+ افزودن</button></div>
       <div class="mh">پورت را روی <b>هر دو سرور</b> اضافه یا حذف کنید.</div></div>
      <div class="mbox kh-only" data-h="tMethod"><div class="mt">روش تانل</div>
       <div class="seg" id="segMethod"><button data-v="tls">TLS · سریع</button><button data-v="wss">WSS</button></div>
-      <div class="mh">سرور ایران هر دو را می‌پذیرد. اگر یک روش ~۳ دقیقه وصل نشود، تانل خودکار روی روش دیگر می‌رود.</div></div>
+      <div class="mh">جابه‌جایی سریع بین TLS و WSS روی سرور خارج.</div></div>
      <div class="mbox kh-only wide" data-h="tRc"><div class="mt">اتصال مجدد با کد جدید</div>
       <input id="rcIp" class="inp num" placeholder="IP سرور ایران">
       <textarea id="rcCode" class="inp num" rows="3" placeholder="کد اتصال از سرور ایران"></textarea>
       <div class="row"><button class="gold" onclick="reconnect()">اتصال</button></div></div>
      <div class="mbox ir-only wide" data-h="tCode"><div class="mt">کد اتصال (برای سرور خارج)</div>
       <textarea id="codeBox" class="inp num" rows="3" readonly></textarea>
-      <div class="row"><button class="gold" onclick="copyCode()">کپی کد</button><button onclick="runAudit()">🛡 تست امنیت و ضد پروب</button></div>
-      <div class="mh">این کد مثل رمز تانل است؛ جای عمومی نفرستید. با دکمه «تست امنیت» مقاومت واقعی سرور در برابر Active Probing را بسنجید.</div>
-      <div class="mh" style="color:var(--g2)">🛡 ضد اکسس: همین کد را روی <b>۲ یا چند سرور خارج</b> وارد کنید. ترافیک بین آن‌ها پخش می‌شود و اگر IP یکی بسته شد، بقیه خودکار ادامه می‌دهند.</div></div>
+      <div class="row"><button class="gold" onclick="copyCode()">کپی کد</button><button onclick="runAudit()">🛡 تست امنیت</button></div>
+      <div class="mh">همین کد را روی ۲ یا چند سرور خارج بزنید تا Failover ضد اکسس فعال شود.</div></div>
      <div class="mbox ir-only" data-h="tIplock"><div class="mt">قفل IP ضد پروب (IP Lock)</div>
-      <div class="mh" id="ipLockSt">وضعیت: باز (محافظت با مسیر و هدر مخفی)</div>
+      <div class="mh" id="ipLockSt">وضعیت: باز</div>
       <input id="ipLockIn" class="inp num" placeholder="مثلاً 1.2.3.4,5.6.7.8">
-      <div class="row"><button class="gold" onclick="ipLockAuto()">🔒 قفل روی خارج‌های متصل</button><button onclick="ipLockSet()">ثبت دستی</button><button class="danger" onclick="ipLockOff()">باز کردن</button></div>
-      <div class="mh">وقتی قفل باشد، مسیر تانل فقط از IP سرورهای خارج شما پاسخ می‌دهد و برای هر IP دیگری (حتی DPI) خطای 404 برمی‌گرداند.</div></div>
+      <div class="row"><button class="gold" onclick="ipLockAuto()">🔒 قفل خودکار</button><button onclick="ipLockSet()">ثبت دستی</button><button class="danger" onclick="ipLockOff()">باز کردن</button></div></div>
     </div>
-    <pre class="console" id="mOut" hidden style="margin-top:16px"></pre>
+    <pre class="console" id="mOut" hidden style="margin-top:14px"></pre>
    </div>
-   <div class="card" style="border-color:rgba(248,113,113,.3)">
+   <div class="card" style="border-color:var(--badbd)">
     <div class="ch"><h2 style="color:var(--bad)">حذف تانل</h2></div>
-    <div class="row" style="justify-content:space-between"><span class="mu small">فقط همین تانل و تنظیماتش حذف می‌شود؛ تانل‌های دیگر، پنل و آمار مصرف باقی می‌مانند.</span><button class="danger" onclick="removeTunnel()">حذف این تانل</button></div>
+    <div class="row" style="justify-content:space-between"><span class="mu small">فقط همین تانل حذف می‌شود؛ تانل‌های دیگر و آمار مصرف باقی می‌مانند.</span><button class="danger" onclick="removeTunnel()">حذف این تانل</button></div>
    </div>
   </div>
 
   <div class="card" id="jobCard" hidden>
    <div class="ch"><h2 id="jobTitle">در حال اجرا…</h2><span class="pill"><span class="dot idle" id="jobDot"></span><span id="jobState">در حال اجرا</span></span></div>
    <pre class="console" id="jobLog"></pre>
-   <div class="row" id="jobDone" hidden style="margin-top:14px"><button class="gold" onclick="jobClose()">بستن</button><button id="jobCopy" onclick="copyJobCode()" hidden>کپی کد اتصال</button></div>
+   <div class="row" id="jobDone" hidden style="margin-top:12px"><button class="gold" onclick="jobClose()">بستن</button><button id="jobCopy" onclick="copyJobCode()" hidden>کپی کد اتصال</button></div>
   </div>
  </section>
 
-
  <!-- ===================== SPOOF PRO STUDIO ===================== -->
  <section class="page" id="p-spoof">
-  <!-- Executive Telemetry Hero -->
-  <div class="card hero glowtop">
-   <div class="orbw"><div class="orb idle" id="spOrb"></div>
-    <div>
-     <div class="htitle" id="spHeroT">استودیو مدیریت تانل اسپوف</div>
-     <div class="hsub" id="spHeroS">مدیریت حرفه‌ای تانل‌های Raw Socket (FakeTCP / ICMP / UDP) و سپر ضد DPI</div>
-     <div class="chips" id="spHeroChips"></div>
+  <div class="card topo-card glowtop">
+   <div class="topo-grid" style="grid-template-columns:1.2fr 1fr">
+    <div class="topo-status">
+     <div class="orb idle" id="spOrb"></div>
+     <div style="min-width:0">
+      <div class="st-lbl">مرکز اسپوف · Spoof Pro Studio</div>
+      <div class="st-val idle" id="spHeroT" style="font-size:19px">استودیو مدیریت تانل اسپوف</div>
+      <div class="st-sub">تانل‌های Raw Socket (FakeTCP / ICMP / UDP + QUIC) و سپر ضد DPI</div>
+      <div class="chips" id="spHeroChips" style="margin-top:8px"></div>
+     </div>
     </div>
-   </div>
-   <div class="kpis">
-    <div class="kpi"><div class="l">تانل‌های اسپوف</div><div class="v num" id="spKTun">0 / 0</div></div>
-    <div class="kpi"><div class="l">سپر ضد DPI</div><div class="v" id="spKSh">خاموش</div></div>
-    <div class="kpi"><div class="l">هندشیک اسکن‌شده</div><div class="v num" id="spKIns">0</div></div>
-    <div class="kpi"><div class="l">بسته جعلی</div><div class="v num gt" id="spKFake">0</div></div>
-    <div class="kpi"><div class="l">Fragment</div><div class="v num gt" id="spKFrag">0</div></div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;text-align:center">
+     <div class="mbox" style="padding:12px 8px"><div class="st-lbl">تانل اسپوف</div><div class="num" style="font-size:20px;font-weight:900" id="spKTun">0 / 0</div></div>
+     <div class="mbox" style="padding:12px 8px"><div class="st-lbl">سپر DPI</div><div style="font-size:18px;font-weight:900" id="spKSh">خاموش</div></div>
+     <div class="mbox" style="padding:12px 8px"><div class="st-lbl">بسته جعلی / Frag</div><div class="num gt" style="font-size:18px;font-weight:900"><span id="spKFake">0</span> / <span id="spKFrag">0</span></div><span id="spKIns" hidden>0</span></div>
+    </div>
    </div>
   </div>
 
-  <!-- Sub-Navigation Tabs -->
   <div class="sptabs" id="spSubTabs">
    <button data-st="tuns" class="on">⚡ تانل‌های اسپوف (Raw Socket)</button>
    <button data-st="shield">🛡 سپر ضد DPI (NFQUEUE)</button>
    <button data-st="diag">🔬 تست و عیب‌یابی زنده</button>
   </div>
 
-  <!-- ==================== SUB-TAB 1: SPOOF TUNNELS ==================== -->
   <div class="sppane on" id="spp-tuns">
    <div class="card glowtop">
     <div class="ch"><h2>⚡ تانل‌های اسپوف این سرور</h2><span class="mu small">بدون نیاز به دامنه یا SSL · عبور ترافیک با هدر جعلی TCP / ICMP</span></div>
     <div class="tgrid" id="spTunGrid"></div>
    </div>
 
-   <!-- Wizard: Create Spoof Tunnel -->
    <div id="spNew" hidden>
     <div class="card glowtop">
-     <div class="ch"><h2>ساخت تانل اسپوف جدید</h2><div class="row"><span class="mu small">ابتدا روی سرور ایران بسازید، سپس کد را روی سرور خارج وارد کنید</span><button class="small" onclick="closeSpNew()">انصراف</button></div></div>
+     <div class="ch"><h2>ساخت تانل اسپوف جدید</h2><div class="row"><span class="mu small">ابتدا روی ایران بسازید، سپس کد را روی خارج وارد کنید</span><button class="small" onclick="closeSpNew()">انصراف</button></div></div>
      <div class="roles">
-      <div class="rolecard" data-sr="iran" onclick="pickSpRole('iran')"><div class="ri"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M13 7l-3 5h4l-3 5"/></svg></div><h3>سرور ایران (اسپوف)</h3><p>ساخت تانل Raw Socket با FakeTCP / ICMP و رمزنگاری اختصاصی</p></div>
-      <div class="rolecard" data-sr="kharej" onclick="pickSpRole('kharej')"><div class="ri"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></div><h3>سرور خارج (اسپوف)</h3><p>اتصال مستقیم با کد اسپوف دریافتی از سرور ایران</p></div>
+      <div class="rolecard" data-sr="iran" onclick="pickSpRole('iran')"><div class="ri"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M13 7l-3 5h4l-3 5"/></svg></div><h3>سرور ایران (اسپوف)</h3><p>ساخت تانل Raw Socket با FakeTCP / ICMP</p></div>
+      <div class="rolecard" data-sr="kharej" onclick="pickSpRole('kharej')"><div class="ri"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></div><h3>سرور خارج (اسپوف)</h3><p>اتصال مستقیم با کد اسپوف دریافتی از ایران</p></div>
      </div>
     </div>
     <div class="card" id="spFIran" hidden>
-     <div class="ch"><h2>پیکربندی حرفه‌ای تانل اسپوف (ایران)</h2></div>
+     <div class="ch"><h2>پیکربندی تانل اسپوف (ایران)</h2></div>
      <div class="mgrid">
-      <div class="mbox" data-h="swName"><div class="lbl">نام تانل اسپوف</div><input class="inp" id="swName" maxlength="24" placeholder="مثلاً spoof-de1"><div class="mh">یک نام یکتا برای شناسایی سریع</div></div>
-      <div class="mbox" data-h="swRaw"><div class="lbl">حالت جعل پکت (Raw Mode)</div><div class="seg" id="swRaw"><button data-v="faketcp" class="on">FakeTCP (پیشنهادی)</button><button data-v="icmp">ICMP</button><button data-v="udp">UDP Raw</button></div><div class="mh">FakeTCP بسته‌ها را با هدر و هندشیک جعلی TCP عبور می‌دهد</div></div>
-      <div class="mbox" data-h="swCiph"><div class="lbl">رمزنگاری Raw</div><div class="seg" id="swCiph"><button data-v="none" class="on">بدون رمز (QUIC TLS)</button><button data-v="xor">XOR</button><button data-v="aes128cbc">AES-128</button></div><div class="mh">هسته داخلی اسپوف از QUIC TLS 1.3 رمزنگاری‌شده استفاده می‌کند؛ حالت پیش‌فرض بدون رمزنگاری تکراری بالاترین سرعت را می‌دهد</div></div>
-      <div class="mbox" data-h="swAuth"><div class="lbl">احراز هویت پکت (Auth)</div><div class="seg" id="swAuth"><button data-v="crc32" class="on">CRC32 (پیشنهادی)</button><button data-v="md5">MD5</button><button data-v="hmac_sha1">HMAC-SHA1</button></div><div class="mh">تأیید سریع پکت‌ها و محافظت کلید هندشیک در برابر Active Probing</div></div>
-      <div class="mbox" data-h="swTport"><div class="lbl">پورت تانل اسپوف</div><input class="inp num" id="swTport" value="443" inputmode="numeric"><div class="mh">پورت ۴۴۳ یا ۸۴۴۳ طبیعی‌ترین گزینه برای FakeTCP است</div></div>
-      <div class="mbox" data-h="swPorts"><div class="lbl">پورت‌های سرویس (با کاما)</div><input class="inp num" id="swPorts" placeholder="2022,2053"><div class="mh">پورت اینباندهای Xray / 3x-ui روی سرور خارج</div></div>
-      <div class="mbox" data-h="swKey"><div class="lbl">کلید امنیتی اختصاصی (اختیاری)</div><input class="inp num" id="swKey" maxlength="32" placeholder="خالی = تولید خودکار ۲۴ کاراکتری"><div class="mh">در صورت تمایل کلید دلخواه (۶ تا ۳۲ کاراکتر) وارد کنید</div></div>
-      <div class="mbox nomode" data-h="swMode"><div class="lbl">حالت سرعت</div><div class="seg" id="swMode"><button data-v="medium">Medium</button><button data-v="turbo">Turbo</button><button data-v="advanced" class="on">Advanced</button></div><div class="mh">تنظیم کرنل BBR/FQ و بافرهای شبکه</div></div>
-      <div class="mbox" data-h="swUdp"><div class="lbl">UDP اینباند</div><label class="switch"><input type="checkbox" id="swUdp"><span></span>فوروارد UDP روی پورت‌های سرویس</label><div class="mh">برای Hysteria / TUIC / WireGuard</div></div>
+      <div class="mbox" data-h="swName"><div class="lbl">نام تانل اسپوف</div><input class="inp" id="swName" maxlength="24" placeholder="مثلاً spoof-de1"></div>
+      <div class="mbox" data-h="swRaw"><div class="lbl">حالت جعل پکت</div><div class="seg" id="swRaw"><button data-v="faketcp" class="on">FakeTCP</button><button data-v="icmp">ICMP</button><button data-v="udp">UDP</button></div></div>
+      <div class="mbox" data-h="swCiph"><div class="lbl">رمزنگاری Raw</div><div class="seg" id="swCiph"><button data-v="none" class="on">None (QUIC)</button><button data-v="xor">XOR</button><button data-v="aes128cbc">AES-128</button></div></div>
+      <div class="mbox" data-h="swAuth"><div class="lbl">احراز هویت</div><div class="seg" id="swAuth"><button data-v="crc32" class="on">CRC32</button><button data-v="md5">MD5</button><button data-v="hmac_sha1">SHA1</button></div></div>
+      <div class="mbox" data-h="swTport"><div class="lbl">پورت تانل</div><input class="inp num" id="swTport" value="443" inputmode="numeric"></div>
+      <div class="mbox" data-h="swPorts"><div class="lbl">پورت‌های سرویس (با کاما)</div><input class="inp num" id="swPorts" placeholder="2022,2053"></div>
+      <div class="mbox" data-h="swKey"><div class="lbl">کلید امنیتی اختصاصی</div><input class="inp num" id="swKey" maxlength="32" placeholder="خالی = تولید خودکار"></div>
+      <div class="mbox nomode" data-h="swMode"><div class="lbl">حالت سرعت</div><div class="seg" id="swMode"><button data-v="medium">Medium</button><button data-v="turbo">Turbo</button><button data-v="advanced" class="on">Advanced</button></div></div>
+      <div class="mbox" data-h="swUdp"><div class="lbl">UDP اینباند</div><label class="switch"><input type="checkbox" id="swUdp"><span></span>فوروارد UDP</label></div>
      </div>
-     <div class="row" style="margin-top:16px"><button class="gold" onclick="setupSpoofIran()">⚡ ساخت تانل اسپوف</button></div>
+     <div class="row" style="margin-top:14px"><button class="gold" onclick="setupSpoofIran()">⚡ ساخت تانل اسپوف</button></div>
     </div>
     <div class="card" id="spFKharej" hidden>
      <div class="ch"><h2>اتصال سرور خارج به تانل اسپوف</h2></div>
      <div class="mgrid">
-      <div class="mbox" data-h="skName"><div class="lbl">نام تانل (اختیاری)</div><input class="inp" id="skName" maxlength="24" placeholder="خالی = همان نام سرور ایران"></div>
+      <div class="mbox" data-h="skName"><div class="lbl">نام تانل (اختیاری)</div><input class="inp" id="skName" maxlength="24" placeholder="خالی = همان نام ایران"></div>
       <div class="mbox" data-h="skIp"><div class="lbl">IP سرور ایران</div><input class="inp num" id="skIp" placeholder="1.2.3.4"></div>
       <div class="mbox nomode" data-h="skMode"><div class="lbl">حالت سرعت</div><div class="seg" id="skMode"><button data-v="medium">Medium</button><button data-v="turbo">Turbo</button><button data-v="advanced" class="on">Advanced</button></div></div>
-      <div class="mbox full" data-h="skCode"><div class="lbl">کد اتصال اسپوف (کپی‌شده از سرور ایران)</div><textarea class="inp num" id="skCode" rows="4"></textarea></div>
+      <div class="mbox full" data-h="skCode"><div class="lbl">کد اتصال اسپوف</div><textarea class="inp num" id="skCode" rows="4"></textarea></div>
      </div>
-     <div class="row" style="margin-top:16px"><button class="gold" onclick="setupSpoofKharej()">⚡ اتصال سرور خارج</button></div>
+     <div class="row" style="margin-top:14px"><button class="gold" onclick="setupSpoofKharej()">⚡ اتصال سرور خارج</button></div>
     </div>
    </div>
 
-   <!-- Live Job Console -->
    <div class="card" id="spJobCard" hidden>
     <div class="ch"><h2 id="spJobTitle">در حال اجرا…</h2><span class="pill"><span class="dot idle" id="spJobDot"></span><span id="spJobState">در حال اجرا</span></span></div>
     <pre class="console" id="spJobLog"></pre>
-    <div class="row" id="spJobDone" hidden style="margin-top:14px"><button class="gold" onclick="spJobClose()">بستن</button><button id="spJobCopy" onclick="copyJobCode()" hidden>کپی کد اتصال</button></div>
+    <div class="row" id="spJobDone" hidden style="margin-top:12px"><button class="gold" onclick="spJobClose()">بستن</button><button id="spJobCopy" onclick="copyJobCode()" hidden>کپی کد اتصال</button></div>
    </div>
 
-   <!-- Selected Spoof Tunnel Pro Manager -->
    <div id="spHave" hidden>
     <div class="card glowtop">
      <div class="ch">
@@ -5164,133 +5324,113 @@ body.trkh .tbl th:nth-child(n+4),body.trkh #trStats,body.trkh #trDays{display:no
     <div class="card">
      <div class="ch"><h2>تنظیمات و کنترل تانل اسپوف</h2></div>
      <div class="mgrid">
-      <div class="mbox" data-h="spCtrl"><div class="mt">کنترل هم‌زمان سرویس‌ها</div>
-       <div class="row"><button onclick="spAct('restart',[],'تانل اسپوف و موتور udp2raw ری‌استارت شود؟')">⟳ ری‌استارت</button><button onclick="spAct('stop',[],'تانل اسپوف متوقف شود؟')">■ توقف</button><button class="gold" onclick="spAct('start',[])">▶ شروع</button></div>
-       <div class="mh">هر دو سرویس FRP و udp2raw هم‌زمان مدیریت می‌شوند.</div></div>
-
+      <div class="mbox" data-h="spCtrl"><div class="mt">کنترل سرویس‌ها</div>
+       <div class="row"><button onclick="spAct('restart',[],'تانل اسپوف ری‌استارت شود؟')">⟳ ری‌استارت</button><button onclick="spAct('stop',[],'تانل اسپوف متوقف شود؟')">■ توقف</button><button class="gold" onclick="spAct('start',[])">▶ شروع</button></div></div>
       <div class="mbox" data-h="spRn"><div class="mt">تغییر نام تانل</div>
-       <div class="row"><input id="spRnIn" class="inp" maxlength="24"><button class="gold" onclick="spRename()">ذخیره</button></div>
-       <div class="mh">فقط نام نمایشی تغییر می‌کند؛ اتصال قطع نمی‌شود.</div></div>
-
+       <div class="row"><input id="spRnIn" class="inp" maxlength="24"><button class="gold" onclick="spRename()">ذخیره</button></div></div>
       <div class="mbox" data-h="spMux"><div class="mt">مالتی‌پلکسینگ (TCP Mux)</div>
-       <div class="seg" id="spSegMux"><button data-v="on">روشن (پیشنهادی)</button><button data-v="off">خاموش</button></div>
-       <div class="mh">روی هر دو سرور ایران و خارج یکسان تنظیم شود.</div></div>
-
-      <div class="mbox" data-h="spPorts"><div class="mt">پورت‌های سرویس (اینباند)</div>
+       <div class="seg" id="spSegMux"><button data-v="on">روشن</button><button data-v="off">خاموش</button></div></div>
+      <div class="mbox" data-h="spPorts"><div class="mt">پورت‌های سرویس</div>
        <div class="plist" id="spPList"></div>
-       <div class="row"><input id="spPIn" class="inp num" inputmode="numeric" placeholder="مثلاً 2053"><button class="gold" onclick="spAddPort()">+ افزودن</button></div>
-       <div class="mh">پورت را روی هر دو سرور اضافه یا حذف کنید.</div></div>
-
-      <div class="mbox sp-ir-only wide" data-h="spEditRaw"><div class="mt">ویرایش زنده موتور Raw (بدون نصب مجدد)</div>
+       <div class="row"><input id="spPIn" class="inp num" inputmode="numeric" placeholder="مثلاً 2053"><button class="gold" onclick="spAddPort()">+ افزودن</button></div></div>
+      <div class="mbox sp-ir-only wide" data-h="spEditRaw"><div class="mt">ویرایش زنده موتور Raw</div>
        <div class="row">
-        <div style="flex:1;min-width:140px"><div class="lbl" style="margin-bottom:4px">حالت جعل</div><div class="seg" id="seRaw"><button data-v="faketcp">FakeTCP</button><button data-v="icmp">ICMP</button><button data-v="udp">UDP</button></div></div>
-        <div style="flex:1;min-width:140px"><div class="lbl" style="margin-bottom:4px">رمزنگاری</div><div class="seg" id="seCiph"><button data-v="aes128cbc">AES-128</button><button data-v="xor">XOR</button><button data-v="none">None</button></div></div>
-        <div style="flex:1;min-width:140px"><div class="lbl" style="margin-bottom:4px">احراز هویت</div><div class="seg" id="seAuth"><button data-v="md5">MD5</button><button data-v="hmac_sha1">SHA1</button><button data-v="crc32">CRC32</button></div></div>
+        <div style="flex:1 1 130px;min-width:0"><div class="lbl" style="margin-bottom:4px">حالت جعل</div><div class="seg" id="seRaw"><button data-v="faketcp">FakeTCP</button><button data-v="icmp">ICMP</button><button data-v="udp">UDP</button></div></div>
+        <div style="flex:1 1 130px;min-width:0"><div class="lbl" style="margin-bottom:4px">رمزنگاری</div><div class="seg" id="seCiph"><button data-v="none">None</button><button data-v="xor">XOR</button><button data-v="aes128cbc">AES</button></div></div>
+        <div style="flex:1 1 130px;min-width:0"><div class="lbl" style="margin-bottom:4px">احراز هویت</div><div class="seg" id="seAuth"><button data-v="crc32">CRC32</button><button data-v="md5">MD5</button><button data-v="hmac_sha1">SHA1</button></div></div>
        </div>
-       <div class="row"><button class="gold" onclick="spEditRaw()">اعمال تغییرات موتور Raw</button><button onclick="spRekey()">🔄 چرخش کلید امنیتی (Rekey)</button></div>
-       <div class="mh">پس از تغییر حالت/رمز یا چرخش کلید، کد اتصال جدید پایین صفحه به‌روز می‌شود و کافی است روی سرور خارج «اتصال مجدد» بزنید.</div></div>
-
-      <div class="mbox sp-ir-only" data-h="spIplock"><div class="mt">🛡 قفل IP ضد اتک و ضد پروب (Kernel Lock)</div>
-       <div class="mh" id="spLockSt">وضعیت: باز (محافظت با امضای رمزنگاری)</div>
-       <input id="spLockIn" class="inp num" placeholder="IP سرور خارج، مثلاً 91.107.x.x">
-       <div class="row"><button class="gold" onclick="spLockAuto()">🔒 قفل روی خارج متصل</button><button onclick="spLockSet()">ثبت دستی</button><button class="danger" onclick="spLockOff()">باز کردن</button></div>
-       <div class="mh">هر اتک، اسکن یا پروب از IPهای ناشناس را در لایه کرنل (قبل از udp2raw و conntrack) با مصرف CPU نزدیک به صفر مسدود می‌کند.</div></div>
-
-      <div class="mbox sp-ir-only full" data-h="spCode"><div class="mt">کد اتصال اسپوف (برای سرور خارج)</div>
+       <div class="row"><button class="gold" onclick="spEditRaw()">اعمال تغییرات</button><button onclick="spRekey()">🔄 چرخش کلید</button></div></div>
+      <div class="mbox sp-ir-only" data-h="spIplock"><div class="mt">🛡 قفل IP کرنلی</div>
+       <div class="mh" id="spLockSt">وضعیت: باز</div>
+       <input id="spLockIn" class="inp num" placeholder="IP سرور خارج">
+       <div class="row"><button class="gold" onclick="spLockAuto()">🔒 قفل خودکار</button><button onclick="spLockSet()">ثبت</button><button class="danger" onclick="spLockOff()">باز</button></div></div>
+      <div class="mbox sp-ir-only full" data-h="spCode"><div class="mt">کد اتصال اسپوف</div>
        <textarea id="spCodeBox" class="inp num" rows="3" readonly></textarea>
-       <div class="row"><button class="gold" onclick="copyText($('spCodeBox').value)">کپی کد اسپوف</button><span class="mh" style="color:var(--g2)">🛡 ضد اکسس: همین کد را روی چند سرور خارج وارد کنید تا Failover خودکار فعال شود.</span></div></div>
-
-      <div class="mbox sp-kh-only full" data-h="spRc"><div class="mt">اتصال مجدد سرور خارج با کد جدید</div>
+       <div class="row"><button class="gold" onclick="copyText($('spCodeBox').value)">کپی کد اسپوف</button></div></div>
+      <div class="mbox sp-kh-only full" data-h="spRc"><div class="mt">اتصال مجدد سرور خارج</div>
        <div class="row"><input id="spRcIp" class="inp num" placeholder="IP سرور ایران"><button class="gold" onclick="spReconnect()">اتصال مجدد</button></div>
-       <textarea id="spRcCode" class="inp num" rows="3" placeholder="کد اتصال اسپوف جدید را اینجا پیست کنید"></textarea></div>
+       <textarea id="spRcCode" class="inp num" rows="3" placeholder="کد اتصال اسپوف جدید"></textarea></div>
      </div>
      <pre class="console" id="spMOut" hidden style="margin-top:14px"></pre>
     </div>
 
-    <!-- Dual Live Log Viewer -->
     <div class="card">
      <div class="ch">
       <h2>لاگ زنده تانل اسپوف</h2>
       <div class="row">
-       <div class="seg" id="spLogSrc" style="min-width:210px"><button data-v="raw" class="on">موتور udp2raw</button><button data-v="frp">هسته FRP</button></div>
+       <div class="seg" id="spLogSrc"><button data-v="raw" class="on">udp2raw</button><button data-v="frp">FRP</button></div>
        <button class="small" onclick="loadSpTunLog()">⟳ بروزرسانی</button>
        <button class="small" onclick="dlSpLog('tun')">دانلود</button>
       </div>
      </div>
-     <pre class="console" id="spRawLog" style="max-height:280px;min-height:140px"></pre>
+     <pre class="console" id="spRawLog" style="max-height:260px;min-height:130px"></pre>
     </div>
 
-    <div class="card" style="border-color:rgba(248,113,113,.3)">
+    <div class="card" style="border-color:var(--badbd)">
      <div class="ch"><h2 style="color:var(--bad)">حذف تانل اسپوف</h2></div>
-     <div class="row" style="justify-content:space-between"><span class="mu small">فقط همین تانل اسپوف و سرویس udp2raw اختصاصی آن حذف می‌شود.</span><button class="danger" onclick="spRemove()">🗑 حذف این تانل اسپوف</button></div>
+     <div class="row" style="justify-content:space-between"><span class="mu small">فقط همین تانل اسپوف و سرویس udp2raw آن حذف می‌شود.</span><button class="danger" onclick="spRemove()">🗑 حذف این تانل اسپوف</button></div>
     </div>
    </div>
   </div>
 
-  <!-- ==================== SUB-TAB 2: DPI SPOOF SHIELD ==================== -->
   <div class="sppane" id="spp-shield">
-   <div class="note" id="spRoleNote">
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="flex:none;color:var(--g2)"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/></svg>
-    <div id="spRoleHint">سپر ضد DPI (NFQUEUE) فقط روی ۵ بسته اول هر اتصال خروجی TLS/WSS/Stealth عمل می‌کند (۰٪ افت سرعت) و با <code>--queue-bypass</code> حتی هنگام توقف سرویس مانع قطعی تانل می‌شود.</div>
+   <div class="note"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="flex:none;color:var(--g2)"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/></svg>
+    <div id="spRoleHint">سپر ضد DPI (NFQUEUE) فقط روی ۵ بسته اول هر اتصال خروجی TLS/WSS/Stealth عمل می‌کند و با <code>--queue-bypass</code> کاملاً ایمن است.</div>
    </div>
 
    <div class="card glowtop">
-    <div class="ch"><h2>🛡 تنظیمات سپر اسپوف ضد DPI (Fake ClientHello + SNI Fragment)</h2><div class="row"><span class="chip" id="spUpChip">مدت فعالیت: —</span><span class="chip hl" id="spBadge">خاموش</span></div></div>
+    <div class="ch"><h2>🛡 تنظیمات سپر اسپوف ضد DPI</h2><div class="row"><span class="chip" id="spUpChip">مدت فعالیت: —</span><span class="chip hl" id="spBadge">خاموش</span></div></div>
     <div class="presets" id="spPresets">
-     <div class="pcard" data-pr="mci" onclick="spPreset('mci','combo','www.aparat.com',4,true)"><b>🇮🇷 ایرانسل / همراه اول</b><small>ترکیبی · aparat.com · TTL=4 · BadSum</small></div>
-     <div class="pcard" data-pr="tci" onclick="spPreset('tci','combo','shaparak.ir',3,true)"><b>🏢 مخابرات / ADSL</b><small>ترکیبی · shaparak.ir · TTL=3 · BadSum</small></div>
-     <div class="pcard" data-pr="frag" onclick="spPreset('frag','frag','www.aparat.com',4,false)"><b>✂️ فقط Fragment (امن)</b><small>تکه‌تکه کردن SNI بدون بسته جعلی</small></div>
+     <div class="pcard" data-pr="mci" onclick="spPreset('mci','combo','www.aparat.com',4,true)"><b>🇮🇷 ایرانسل / همراه اول</b><small>ترکیبی · aparat.com · TTL=4</small></div>
+     <div class="pcard" data-pr="tci" onclick="spPreset('tci','combo','shaparak.ir',3,true)"><b>🏢 مخابرات / ADSL</b><small>ترکیبی · shaparak.ir · TTL=3</small></div>
+     <div class="pcard" data-pr="frag" onclick="spPreset('frag','frag','www.aparat.com',4,false)"><b>✂️ فقط Fragment</b><small>تکه‌تکه کردن SNI بدون بسته جعلی</small></div>
      <div class="pcard" data-pr="fake" onclick="spPreset('fake','fake','www.digikala.com',5,false)"><b>🎭 Fake TTL خالص</b><small>بسته جعلی digikala.com · TTL=5</small></div>
     </div>
     <div class="mgrid">
-     <div class="mbox" data-h="shMode"><div class="lbl">حالت عملکرد</div><div class="seg" id="spMode"><button data-v="combo" class="on">ترکیبی (پیشنهادی)</button><button data-v="fake">Fake TTL</button><button data-v="frag">Fragment</button></div><div class="mh">ترکیب Fake ClientHello و SNI Split بیشترین مقاومت را در برابر DPI دارد</div></div>
-     <div class="mbox" data-h="shSni"><div class="lbl">دامنه سفید جعلی (Decoy SNI)</div><input id="spSni" class="inp num" value="www.aparat.com" placeholder="www.aparat.com"><div class="mh">دامنه‌ای که تجهیزات DPI در بسته جعلی مشاهده می‌کنند</div></div>
-     <div class="mbox" data-h="shTtl"><div class="lbl">TTL بسته جعلی (۱ تا ۱۵)</div><input id="spTtl" type="number" min="1" max="15" class="inp num" value="4"><label class="switch"><input type="checkbox" id="spBad" checked><span></span>چک‌سام جعلی (BadSum · امن‌تر)</label></div>
-     <div class="mbox wide" data-h="shPorts"><div class="lbl">پورت‌های تحت پوشش</div><input id="spPorts" class="inp num" value="auto" placeholder="auto یا مثلاً 443,8443"><div class="mh"><code>auto</code> = تشخیص خودکار پورت همه تانل‌های WSS / TLS / Stealth این سرور · یا لیست دستی پورت با کاما</div></div>
+     <div class="mbox" data-h="shMode"><div class="lbl">حالت عملکرد</div><div class="seg" id="spMode"><button data-v="combo" class="on">ترکیبی</button><button data-v="fake">Fake</button><button data-v="frag">Frag</button></div></div>
+     <div class="mbox" data-h="shSni"><div class="lbl">دامنه سفید جعلی (SNI)</div><input id="spSni" class="inp num" value="www.aparat.com"></div>
+     <div class="mbox" data-h="shTtl"><div class="lbl">TTL بسته جعلی</div><input id="spTtl" type="number" min="1" max="15" class="inp num" value="4"><label class="switch"><input type="checkbox" id="spBad" checked><span></span>BadSum فعال</label></div>
+     <div class="mbox wide" data-h="shPorts"><div class="lbl">پورت‌های تحت پوشش</div><input id="spPorts" class="inp num" value="auto"></div>
      <div class="mbox" data-h="shAct"><div class="lbl">عملیات</div>
-      <div class="row"><button class="gold" onclick="applySpoof('on')" style="flex:1">⚡ فعال‌سازی / ذخیره</button><button class="danger" onclick="applySpoof('off')">خاموش</button></div>
-      <div class="mh" id="spMarkInfo">بسته‌های تزریق‌شده (Mark): 0</div></div>
+      <div class="row"><button class="gold" onclick="applySpoof('on')">⚡ فعال‌سازی</button><button class="danger" onclick="applySpoof('off')">خاموش</button></div>
+      <div class="mh" id="spMarkInfo">Mark: 0</div></div>
     </div>
     <pre class="console" id="spShieldOut" hidden style="margin-top:14px"></pre>
    </div>
 
-   <!-- Live iptables Rule Telemetry Table -->
    <div class="card">
-    <div class="ch"><h2>جدول زنده قوانین Netfilter (iptables NFQUEUE #200)</h2><button class="small" onclick="loadSpoof()">⟳ بروزرسانی</button></div>
-    <div class="tw"><table class="tbl"><thead><tr><th>پورت هدف</th><th>بسته‌های اسکن‌شده</th><th>حجم اسکن‌شده</th><th>حالت صف</th><th>وضعیت</th></tr></thead><tbody id="spRuleRows"></tbody></table></div>
+    <div class="ch"><h2>جدول زنده قوانین Netfilter (NFQUEUE #200)</h2><button class="small" onclick="loadSpoof()">⟳ بروزرسانی</button></div>
+    <div class="tw"><table class="tbl"><thead><tr><th>پورت</th><th>بسته‌ها</th><th>حجم</th><th>حالت صف</th><th>وضعیت</th></tr></thead><tbody id="spRuleRows"></tbody></table></div>
    </div>
 
    <div class="card">
-    <div class="ch"><h2>لاگ زنده سرویس DPI Spoof</h2><div class="row"><button class="small" onclick="loadSpLogs('dpi')">⟳ بروزرسانی</button><button class="small" onclick="dlSpLog('dpi')">دانلود</button></div></div>
-    <pre class="console" id="spDpiLog" style="max-height:220px;min-height:100px"></pre>
+    <div class="ch"><h2>لاگ سرویس DPI Spoof</h2><div class="row"><button class="small" onclick="loadSpLogs('dpi')">⟳</button><button class="small" onclick="dlSpLog('dpi')">دانلود</button></div></div>
+    <pre class="console" id="spDpiLog" style="max-height:210px;min-height:100px"></pre>
    </div>
   </div>
 
-  <!-- ==================== SUB-TAB 3: LIVE DIAGNOSTICS ==================== -->
   <div class="sppane" id="spp-diag">
    <div class="grid2">
     <div class="card glowtop">
-     <div class="ch"><h2>🛡 عیب‌یابی ۵ مرحله‌ای مرکز اسپوف</h2></div>
-     <p class="mu small" style="margin-top:0">بررسی کامل وضعیت <code>iptables</code>، نصب موتور <code>udp2raw</code>، وضعیت تانل‌های اسپوف، سرویس <code>overtun-spoof</code> و قوانین زنجیره <code>OVERTUN_SPOOF</code>.</p>
+     <div class="ch"><h2>🛡 عیب‌یابی ۵ مرحله‌ای اسپوف</h2></div>
+     <p class="mu small" style="margin-top:0">بررسی کامل <code>iptables</code>، موتور <code>udp2raw</code>، تانل‌های اسپوف و سرویس <code>overtun-spoof</code>.</p>
      <button class="gold" onclick="runSpoofTest()">اجرای عیب‌یابی ۵ مرحله‌ای</button>
     </div>
     <div class="card glowtop">
-     <div class="ch"><h2>⚡ تست زنده تزریق پکت (Live Injection Probe)</h2></div>
-     <p class="mu small" style="margin-top:0">ارسال یک درخواست TLS واقعی از طریق کرنل و سنجش افزایش لحظه‌ای شمارنده‌های <code>NFQUEUE</code> و <code>mark 0x40000000</code> برای اثبات عملی عملکرد سپر ضد DPI.</p>
+     <div class="ch"><h2>⚡ تست زنده تزریق پکت</h2></div>
+     <p class="mu small" style="margin-top:0">ارسال بسته TLS واقعی و بررسی شمارنده‌های تزریق کرنل.</p>
      <button class="gold" onclick="runSpoofProbe()">اجرای تست تزریق زنده</button>
     </div>
    </div>
    <div class="card">
-    <div class="ch"><h2>خروجی تست و عیب‌یابی</h2><button class="small" onclick="$('spDiagOut').innerHTML=''">پاک کردن</button></div>
-    <pre class="console" id="spDiagOut" style="min-height:220px;max-height:460px"><span class="mu">برای شروع، یکی از تست‌های بالا را اجرا کنید…</span></pre>
+    <div class="ch"><h2>خروجی تست</h2><button class="small" onclick="$('spDiagOut').innerHTML=''">پاک کردن</button></div>
+    <pre class="console" id="spDiagOut" style="min-height:210px;max-height:440px"><span class="mu">یکی از تست‌های بالا را اجرا کنید…</span></pre>
    </div>
   </div>
  </section>
 
-
  <!-- ===================== SMART TUNNEL ADVISOR ===================== -->
  <section class="page" id="p-smart">
-  <!-- Sleek Studio Header + Inline Switcher -->
   <div class="card glowtop sm-topbar">
    <div style="width:100%">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">
@@ -5310,77 +5450,51 @@ body.trkh .tbl th:nth-child(n+4),body.trkh #trStats,body.trkh #trDays{display:no
    </div>
   </div>
 
-  <!-- ==================== TAB 1: DUAL-SERVER SSH AUTO-DEPLOY ==================== -->
   <div class="sppane on" id="smp-dual">
-   <!-- Card 1: Clean Visual Server Bridge + SSH Credentials -->
    <div class="card glowtop sm-sec">
     <div class="ch" style="margin-bottom:0">
      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
       <h2>۱. اتصال سرور ایران و خارج</h2>
       <span class="chip hl" id="adSshBadge">آماده تست SSH</span>
      </div>
-     <div class="seg" id="adRole" style="min-width:250px">
+     <div class="seg" id="adRole">
       <button data-v="iran" class="on">همین سرور = ایران</button>
       <button data-v="kharej">همین سرور = خارج</button>
      </div>
     </div>
 
-    <!-- Visual Iran <-> Kharej Topology -->
     <div class="sm-bridge">
      <div class="sm-node">
-      <div class="sm-nh">
-       <div class="sm-nt"><span class="sm-nic">🇮🇷</span><span>سرور ایران</span></div>
-       <span class="chip" id="adIrTag">همین سرور</span>
-      </div>
+      <div class="sm-nh"><div class="sm-nt"><span class="sm-nic">🇮🇷</span><span>سرور ایران</span></div><span class="chip" id="adIrTag">همین سرور</span></div>
       <input class="inp num" id="adIrIp" placeholder="94.183.x.x">
      </div>
-
-     <div class="sm-arrow" title="مسیر تانل">⇄</div>
-
+     <div class="sm-arrow">⇄</div>
      <div class="sm-node">
-      <div class="sm-nh">
-       <div class="sm-nt"><span class="sm-nic">🌍</span><span>سرور خارج</span></div>
-       <span class="chip hl" id="adKhTag">اتصال با SSH</span>
-      </div>
+      <div class="sm-nh"><div class="sm-nt"><span class="sm-nic">🌍</span><span>سرور خارج</span></div><span class="chip hl" id="adKhTag">اتصال با SSH</span></div>
       <input class="inp num" id="adKhIp" placeholder="91.107.x.x">
      </div>
     </div>
 
-    <!-- Compact SSH Auth Bar -->
     <div class="sm-sshbar">
      <div class="sm-sshgrid">
-      <div class="sm-f">
-       <label id="adSshPortL">پورت SSH</label>
-       <input class="inp num" id="adSshPort" value="22" inputmode="numeric">
-      </div>
-      <div class="sm-f">
-       <label>کاربر SSH</label>
-       <input class="inp num" id="adSshUser" value="root">
-      </div>
-      <div class="sm-f">
-       <label id="adSshPassL">رمز root سرور خارج</label>
-       <input class="inp num" id="adSshPass" type="password" autocomplete="off" placeholder="رمز عبور SSH سرور مقابل را وارد کنید">
-      </div>
-      <button id="adTestBtn" onclick="testDualSsh()" style="height:41px;padding:0 18px">تست SSH</button>
+      <div class="sm-f"><label id="adSshPortL">پورت SSH</label><input class="inp num" id="adSshPort" value="22" inputmode="numeric"></div>
+      <div class="sm-f"><label>کاربر SSH</label><input class="inp num" id="adSshUser" value="root"></div>
+      <div class="sm-f"><label id="adSshPassL">رمز root سرور خارج</label><input class="inp num" id="adSshPass" type="password" autocomplete="off" placeholder="رمز عبور SSH سرور مقابل"></div>
+      <button id="adTestBtn" onclick="testDualSsh()" style="height:38px">تست SSH</button>
      </div>
      <div class="sm-sshfoot">
-      <span id="adTestOut">برای اطمینان از دسترسی قبل از نصب، روی «تست SSH» بزنید</span>
-      <span class="sm-secbadge">
-       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
-       رمز SSH فقط در RAM مصرف و بلافاصله پاک می‌شود
-      </span>
+      <span id="adTestOut">برای اطمینان از دسترسی، روی «تست SSH» بزنید</span>
+      <span class="sm-secbadge"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>رمز SSH فقط در RAM مصرف و بلافاصله پاک می‌شود</span>
      </div>
     </div>
    </div>
 
-   <!-- Card 2: Clean Tunnel Configuration -->
    <div class="card glowtop sm-sec">
     <div class="ch" style="margin-bottom:0">
      <h2>۲. نوع و تنظیمات تانل</h2>
      <span class="mu small" id="adRoleH">انتخاب خودکار بهترین پورت آزاد، حالت سرعت و امنیت دوطرفه</span>
     </div>
 
-    <!-- Non-Clipping Protocol Chips -->
     <div class="sm-methods" id="adMethod">
      <button data-v="auto" class="on">🧠 هوشمند</button>
      <button data-v="spoof-auto">⚡ اسپوف</button>
@@ -5392,88 +5506,62 @@ body.trkh .tbl th:nth-child(n+4),body.trkh #trStats,body.trkh #trDays{display:no
     </div>
     <div class="sm-mhint" id="adMethodH">حالت هوشمند: مسیر ایران↔خارج را زنده تست کرده و بهترین تانل پاسخگو را خودکار روی هر دو سرور نصب می‌کند</div>
 
-    <!-- Clean 4-Column Flat Inputs -->
     <div class="sm-fields">
-     <div class="sm-f">
-      <label>پورت‌های سرویس (اینباند x-ui)</label>
-      <input class="inp num" id="adPorts" placeholder="مثلاً 2022,2053">
-     </div>
-     <div class="sm-f">
-      <label>پورت تانل روی ایران</label>
-      <input class="inp num" id="adTport" value="auto" placeholder="auto یا 443">
-     </div>
-     <div class="sm-f">
-      <label>نام تانل (اختیاری)</label>
-      <input class="inp" id="adName" maxlength="24" placeholder="خالی = نام‌گذاری خودکار">
-     </div>
-     <div class="sm-f">
-      <label>دامنه متصل به ایران (اختیاری)</label>
-      <input class="inp num" id="adDom" placeholder="فقط برای Stealth یا SSL">
-     </div>
+     <div class="sm-f"><label>پورت‌های سرویس (اینباند x-ui)</label><input class="inp num" id="adPorts" placeholder="مثلاً 2022,2053"></div>
+     <div class="sm-f"><label>پورت تانل روی ایران</label><input class="inp num" id="adTport" value="auto" placeholder="auto یا 443"></div>
+     <div class="sm-f"><label>نام تانل (اختیاری)</label><input class="inp" id="adName" maxlength="24" placeholder="خالی = خودکار"></div>
+     <div class="sm-f"><label>دامنه متصل به ایران (اختیاری)</label><input class="inp num" id="adDom" placeholder="فقط برای Stealth یا SSL"></div>
     </div>
 
-    <!-- Compact Optimization Pills -->
     <div class="sm-toggles">
-     <label class="sm-tpill"><input type="checkbox" id="adShield" checked><span>🛡 سپر ضد DPI روی خارج (WSS / TLS / Stealth)</span></label>
+     <label class="sm-tpill"><input type="checkbox" id="adShield" checked><span>🛡 سپر ضد DPI روی خارج</span></label>
      <label class="sm-tpill"><input type="checkbox" id="adLock" checked><span>🔒 قفل IP کرنلی ضد اتک روی ایران</span></label>
-     <label class="sm-tpill"><input type="checkbox" id="adUdp"><span>فوروارد UDP (Hysteria / WireGuard)</span></label>
+     <label class="sm-tpill"><input type="checkbox" id="adUdp"><span>فوروارد UDP</span></label>
     </div>
 
-    <!-- Clean CTA Footer + Single Collapsible Help -->
     <div class="sm-cta">
      <details class="hlp sm-help" style="border:0;padding:0;margin:0">
       <summary><span>راهنمای سریع فیلدها</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></summary>
-      <div class="hlpb" style="max-width:680px">
-       <p><b>پورت‌های سرویس:</b> شماره پورت اینباندهای Xray/3x-ui سرور خارج (چند پورت را با کاما جدا کنید، مثل <code>2022,2053</code>).</p>
-       <p><b>پورت تانل:</b> روی <code>auto</code> بگذارید تا سیستم بهترین پورت آزاد (۴۴۳، ۸۴۴۳ و...) را انتخاب کند.</p>
-       <p><b>امنیت و سینک:</b> فایل <code>over-tun</code> و باینری‌ها مستقیم بین دو سرور کپی می‌شوند (حتی بدون دسترسی گیت‌هاب) و قفل IP کرنلی هرگونه اتک روی پورت تانل را مسدود می‌کند.</p>
+      <div class="hlpb" style="max-width:660px">
+       <p><b>پورت‌های سرویس:</b> شماره پورت اینباندهای Xray/3x-ui سرور خارج (مثل <code>2022,2053</code>).</p>
+       <p><b>پورت تانل:</b> روی <code>auto</code> بگذارید تا بهترین پورت آزاد انتخاب شود.</p>
       </div>
      </details>
-     <button class="gold" onclick="runDualDeploy()" style="padding:11px 24px">🚀 شروع تانل خودکار روی هر دو سرور</button>
+     <button class="gold" onclick="runDualDeploy()">🚀 شروع تانل خودکار روی هر دو سرور</button>
     </div>
    </div>
   </div>
 
-  <!-- ==================== TAB 2: SMART ROUTE ADVISOR ==================== -->
   <div class="sppane" id="smp-adv">
-   <!-- Compact Probe Bar -->
    <div class="card glowtop sm-sec">
     <div class="ch" style="margin-bottom:0">
      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
       <h2>آنالیز زنده مسیر ایران ⇄ خارج</h2>
-      <div class="sm-methods" id="smCat" style="gap:6px">
-       <button data-v="auto" class="on" style="padding:6px 12px;font-size:12px">🧠 همه روش‌ها</button>
-       <button data-v="spoof" style="padding:6px 12px;font-size:12px">⚡ اسپوف</button>
-       <button data-v="standard" style="padding:6px 12px;font-size:12px">🚀 استاندارد</button>
-       <button data-v="stealth" style="padding:6px 12px;font-size:12px">🛡 Stealth</button>
+      <div class="sm-methods" id="smCat">
+       <button data-v="auto" class="on">🧠 همه</button>
+       <button data-v="spoof">⚡ اسپوف</button>
+       <button data-v="standard">🚀 استاندارد</button>
+       <button data-v="stealth">🛡 Stealth</button>
       </div>
      </div>
-     <div class="seg" id="smRole" style="min-width:190px">
-      <button data-v="iran" class="on">ایران</button>
-      <button data-v="kharej">خارج</button>
-     </div>
+     <div class="seg" id="smRole"><button data-v="iran" class="on">ایران</button><button data-v="kharej">خارج</button></div>
     </div>
 
     <div class="sm-advbar">
      <div class="sm-f"><label>آی‌پی سرور ایران</label><input class="inp num" id="smIrIp" placeholder="94.183.x.x"></div>
-     <div class="sm-arrow" style="margin-bottom:2px">⇄</div>
+     <div class="sm-arrow">⇄</div>
      <div class="sm-f"><label>آی‌پی سرور خارج</label><input class="inp num" id="smKhIp" placeholder="91.107.x.x"></div>
      <div class="sm-f"><label>دامنه (اختیاری)</label><input class="inp num" id="smDom" placeholder="خالی = بدون دامنه"></div>
-     <button class="gold" id="smRunBtn" onclick="runSmartAnalyze()" style="height:41px;padding:0 20px">🧠 آنالیز مسیر</button>
+     <button class="gold" id="smRunBtn" onclick="runSmartAnalyze()" style="height:38px">🧠 آنالیز مسیر</button>
     </div>
    </div>
 
-   <!-- Unified 2-Column Results + Instant Deploy -->
    <div id="smRes" hidden class="sm-resgrid">
-    <!-- Primary Column: Winner + Live Telemetry + Direct Deploy -->
     <div class="card smwin glowtop sm-sec">
      <div>
-      <div class="ch" style="margin-bottom:8px">
-       <span class="chip hl" id="smSelChip">پیشنهاد برتر</span>
-       <span class="smscore hi num" id="smWinScore">95 / 100</span>
-      </div>
-      <div class="htitle gt" id="smWinTitle" style="font-size:18px;margin-bottom:4px">—</div>
-      <p class="mu" id="smWinWhy" style="margin:0;font-size:12.5px;line-height:1.7"></p>
+      <div class="ch" style="margin-bottom:8px"><span class="chip hl" id="smSelChip">پیشنهاد برتر</span><span class="smscore hi num" id="smWinScore">95 / 100</span></div>
+      <div class="htitle gt" id="smWinTitle" style="font-size:17px;margin-bottom:4px">—</div>
+      <p class="mu" id="smWinWhy" style="margin:0;font-size:12px;line-height:1.7"></p>
       <div class="sm-tel">
        <span class="chip">پینگ <b class="num" id="smKRtt">—</b></span>
        <span class="chip">پکت‌لاس <b class="num" id="smKLoss">—</b></span>
@@ -5485,31 +5573,23 @@ body.trkh .tbl th:nth-child(n+4),body.trkh #trStats,body.trkh #trDays{display:no
       <div id="smRouteNote" class="mu small" style="margin-top:8px"></div>
       <div id="smWarns"></div>
      </div>
-
      <hr class="sm-div" style="margin:2px 0">
-
-     <!-- Inline Deploy Controls -->
      <div id="smDeployIran" class="sm-sec" style="gap:10px">
       <div class="sm-fields2">
        <div class="sm-f"><label>پورت‌های سرویس (x-ui)</label><input class="inp num" id="smPorts" placeholder="2022,2053"></div>
        <div class="sm-f"><label>پورت تانل روی ایران</label><input class="inp num" id="smTport" value="443" inputmode="numeric"></div>
        <div class="sm-f"><label>نام تانل</label><input class="inp" id="smName" maxlength="24" placeholder="smart-spoof1"></div>
-       <div class="sm-f" style="justify-content:flex-end">
-        <label class="sm-tpill" style="height:41px"><input type="checkbox" id="smUdp"><span>فوروارد UDP</span></label>
-        <span id="smModeHint" hidden></span>
-       </div>
+       <div class="sm-f" style="justify-content:flex-end"><label class="sm-tpill" style="height:38px"><input type="checkbox" id="smUdp"><span>فوروارد UDP</span></label><span id="smModeHint" hidden></span></div>
       </div>
      </div>
-
      <div id="smDeployKharej" hidden class="sm-sec" style="gap:10px">
       <div class="sm-fields2">
        <div class="sm-f"><label>نام تانل (اختیاری)</label><input class="inp" id="smKhName" maxlength="24" placeholder="خالی = همان نام ایران"></div>
-       <div class="sm-f" style="justify-content:flex-end"><label class="sm-tpill" style="height:41px"><input type="checkbox" id="smAutoShield" checked><span>🛡 سپر ضد DPI خودکار</span></label></div>
+       <div class="sm-f" style="justify-content:flex-end"><label class="sm-tpill" style="height:38px"><input type="checkbox" id="smAutoShield" checked><span>🛡 سپر ضد DPI خودکار</span></label></div>
       </div>
-      <div class="sm-f"><label>کد اتصال از سرور ایران</label><textarea class="inp num" id="smKhCode" rows="2" placeholder="کد اتصال ساخته‌شده در سرور ایران را اینجا پیست کنید"></textarea></div>
+      <div class="sm-f"><label>کد اتصال از سرور ایران</label><textarea class="inp num" id="smKhCode" rows="2" placeholder="کد اتصال ساخته‌شده در سرور ایران"></textarea></div>
       <div class="mh" id="smShieldHint"></div>
      </div>
-
      <div class="sm-cta" style="padding-top:12px">
       <span class="mu small" id="smDeploySummary">آماده اجرا</span>
       <div class="row">
@@ -5519,24 +5599,19 @@ body.trkh .tbl th:nth-child(n+4),body.trkh #trStats,body.trkh #trDays{display:no
      </div>
     </div>
 
-    <!-- Secondary Column: Sleek Selectable Ranked Cards -->
     <div class="card sm-sec" style="gap:12px">
-     <div class="ch" style="margin-bottom:0">
-      <h2>رتبه‌بندی ۶ روش تانل</h2>
-      <span class="mu small">برای تغییر کلیک کنید</span>
-     </div>
+     <div class="ch" style="margin-bottom:0"><h2>رتبه‌بندی ۶ روش تانل</h2><span class="mu small">برای تغییر کلیک کنید</span></div>
      <div class="sm-rank" id="smRows"></div>
     </div>
    </div>
   </div>
 
-  <!-- Live Job Console -->
   <div class="card" id="smJobCard" hidden>
    <div class="ch"><h2 id="smJobTitle">در حال اجرا…</h2><span class="pill"><span class="dot idle" id="smJobDot"></span><span id="smJobState">در حال اجرا</span></span></div>
    <pre class="console" id="smJobLog"></pre>
-   <div class="row" id="smJobDone" hidden style="margin-top:14px">
+   <div class="row" id="smJobDone" hidden style="margin-top:12px">
     <button class="gold" onclick="smJobClose()">بستن</button>
-    <button id="smJobCopy" onclick="copyJobCode()" hidden>کپی کد اتصال (برای سرور خارج)</button>
+    <button id="smJobCopy" onclick="copyJobCode()" hidden>کپی کد اتصال</button>
     <button id="smJobOpen" onclick="smOpenCreated()" hidden>ورود به مدیریت تانل ←</button>
    </div>
   </div>
@@ -5548,16 +5623,16 @@ body.trkh .tbl th:nth-child(n+4),body.trkh #trStats,body.trkh #trDays{display:no
    <div class="ch"><div class="tabs" id="logTabs"><button data-t="tun" class="on">لاگ تانل</button><button data-t="ev">رویدادهای اتصال</button><button data-t="au">فعالیت پنل</button></div></div>
    <div id="lgTun">
     <div class="row" style="margin-bottom:12px">
-     <div class="seg" id="lvl" style="min-width:230px"><button data-v="all" class="on">همه</button><button data-v="warn">هشدارها</button><button data-v="err">خطاها</button></div>
-     <input class="inp" id="lgQ" placeholder="جستجو در لاگ…" style="max-width:260px">
+     <div class="seg" id="lvl"><button data-v="all" class="on">همه</button><button data-v="warn">هشدارها</button><button data-v="err">خطاها</button></div>
+     <input class="inp" id="lgQ" placeholder="جستجو در لاگ…" style="max-width:240px">
      <select class="inp tsel" id="lgT" title="تانل"></select>
-     <select class="inp" id="lgN" style="max-width:110px"><option>100</option><option selected>300</option><option>1000</option></select>
-     <label class="switch"><input type="checkbox" id="lgAuto" checked><span></span>بروزرسانی خودکار</label>
+     <select class="inp" id="lgN" style="max-width:105px"><option>100</option><option selected>300</option><option>1000</option></select>
+     <label class="switch"><input type="checkbox" id="lgAuto" checked><span></span>خودکار</label>
      <button onclick="loadLogs()">⟳</button><button onclick="dlLogs()">دانلود</button>
     </div>
-    <pre class="console" id="lgBox" style="max-height:560px;min-height:300px"></pre>
+    <pre class="console" id="lgBox" style="max-height:540px;min-height:280px"></pre>
    </div>
-   <div id="lgEv" hidden><ul class="tl" id="evList" style="max-height:600px"></ul></div>
+   <div id="lgEv" hidden><ul class="tl" id="evList" style="max-height:580px"></ul></div>
    <div id="lgAu" hidden><div class="tw"><table class="tbl"><thead><tr><th>زمان</th><th>عملیات</th><th>نتیجه</th><th>IP</th><th>جزئیات</th></tr></thead><tbody id="auRows"></tbody></table></div></div>
   </div>
  </section>
@@ -5578,29 +5653,40 @@ body.trkh .tbl th:nth-child(n+4),body.trkh #trStats,body.trkh #trDays{display:no
   </div>
   <div class="grid2">
    <div class="card"><div class="ch"><h2>اطلاعات پنل</h2></div><dl class="info" id="sInfo"></dl>
-    <a class="support" href="https://t.me/OveralTeam" target="_blank" rel="noopener" style="margin:16px 0 0"><span class="tgi"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9.04 15.47 8.9 19.4c.38 0 .55-.17.75-.36l1.8-1.72 3.73 2.73c.68.38 1.17.18 1.35-.63l2.45-11.47c.25-1.01-.37-1.41-1.03-1.17L3.5 11.24c-.98.39-.97.94-.17 1.18l3.69 1.15 8.56-5.4c.4-.27.77-.12.47.15z"/></svg></span><span><b>پشتیبانی و اطلاع‌رسانی</b><small>t.me/OveralTeam</small></span><span class="arr">‹</span></a></div>
-   <div class="card"><div class="ch"><h2>آپدیت</h2></div>
-    <p class="mu small" style="margin-top:0">آخرین نسخه اسکریپت و پنل از گیت‌هاب دریافت می‌شود. تانل قطع نمی‌شود؛ فقط پنل چند ثانیه ری‌استارت می‌شود.</p>
+    <a class="support" href="https://t.me/OveralTeam" target="_blank" rel="noopener" style="margin:14px 0 0"><span class="tgi"><svg width="18" height="18" viewBox="0 0 24 24"><path fill="currentColor" d="M9.04 15.47 8.9 19.4c.38 0 .55-.17.75-.36l1.8-1.72 3.73 2.73c.68.38 1.17.18 1.35-.63l2.45-11.47c.25-1.01-.37-1.41-1.03-1.17L3.5 11.24c-.98.39-.97.94-.17 1.18l3.69 1.15 8.56-5.4c.4-.27.77-.12.47.15z"/></svg></span><span><b>پشتیبانی و اطلاع‌رسانی</b><small>t.me/OveralTeam</small></span><span class="arr">‹</span></a></div>
+   <div class="card"><div class="ch"><h2>آپدیت هسته و پنل</h2></div>
+    <p class="mu small" style="margin-top:0">آخرین نسخه اسکریپت و پنل از گیت‌هاب دریافت می‌شود. تانل‌ها قطع نمی‌شوند.</p>
     <div class="row"><button class="gold" onclick="runUpdate()">آپدیت اسکریپت و پنل</button><button class="danger" onclick="logout()">خروج از پنل</button></div></div>
   </div>
   <div class="card glowtop">
    <div class="ch"><h2>نمایش سرعت و پینگ (Fake Speed)</h2><label class="switch"><input type="checkbox" id="fkOn"><span></span>فعال‌سازی</label></div>
    <div class="mgrid">
-    <div class="mbox" data-h="fkMult"><div class="lbl">ضریب افزایش سرعت نمایشی (1 تا 20 برابر)</div><input id="fkMult" type="number" step="0.5" min="1" max="20" class="inp num" value="2.5"><div class="mh">سرعت لحظه‌ای روی گیج‌ها و نمودار داشبورد در این عدد ضرب می‌شود</div></div>
-    <div class="mbox" data-h="fkFloor"><div class="lbl">حداقل سرعت پایه نمایشی (Mbps)</div><input id="fkFloor" type="number" step="10" min="0" max="10000" class="inp num" value="0"><div class="mh">۰ = فقط ضرب روی ترافیک واقعی؛ مثلاً 250 = نمایش نوسان طبیعی حوالی 250Mbps</div></div>
-    <div class="mbox" data-h="fkPing"><div class="lbl">ضریب پینگ نمایشی (0.15 تا 1.0)</div><input id="fkPing" type="number" step="0.05" min="0.15" max="1" class="inp num" value="1.0"><div class="mh">مثلاً 0.5 پینگ 80ms را حدود 40ms با نوسان طبیعی نشان می‌دهد (حداقل 8ms)</div></div>
+    <div class="mbox" data-h="fkMult"><div class="lbl">ضریب افزایش سرعت نمایشی (1 تا 20x)</div><input id="fkMult" type="number" step="0.5" min="1" max="20" class="inp num" value="2.5"></div>
+    <div class="mbox" data-h="fkFloor"><div class="lbl">حداقل سرعت پایه نمایشی (Mbps)</div><input id="fkFloor" type="number" step="10" min="0" max="10000" class="inp num" value="0"></div>
+    <div class="mbox" data-h="fkPing"><div class="lbl">ضریب پینگ نمایشی (0.15 تا 1.0)</div><input id="fkPing" type="number" step="0.05" min="0.15" max="1" class="inp num" value="1.0"></div>
    </div>
-   <div class="row" style="margin-top:14px;justify-content:space-between"><span class="mu small">فقط نمایش داشبورد تغییر می‌کند؛ آمار واقعی مصرف پورت‌ها (گیگابایت) کاملاً دقیق باقی می‌ماند.</span><button class="gold" onclick="saveFake()">ذخیره تنظیمات نمایش</button></div>
+   <div class="row" style="margin-top:14px;justify-content:space-between"><span class="mu small">فقط نمایش داشبورد تغییر می‌کند؛ آمار مصرف واقعی پورت‌ها دست‌نخورده می‌ماند.</span><button class="gold" onclick="saveFake()">ذخیره تنظیمات نمایش</button></div>
   </div>
  </section>
- <div class="mu small" style="text-align:center;margin-top:26px;direction:ltr;letter-spacing:1.5px">OVER-TUN · OVERAL-TEAM</div>
+
+ <div class="mu small" style="text-align:center;margin-top:24px;direction:ltr;letter-spacing:1.5px">OVER-TUN v6.0 · OVERAL-TEAM</div>
 </div>
 </div>
+
 <nav class="bnav" id="bnav"></nav>
 <div class="toast" id="toast"></div>
+
 <div class="modal" id="mdl" role="dialog" aria-modal="true" aria-labelledby="mdlT"><div class="card mdl" id="mdlBox">
  <div class="mic" id="mdlIc"></div><h3 id="mdlT"></h3><p id="mdlM"></p>
  <div class="row"><button id="mdlNo">انصراف</button><button class="gold" id="mdlOk">تأیید</button></div></div></div>
+
+<div class="modal" id="cmdMdl" role="dialog" aria-modal="true">
+ <div class="card cmd-box glowtop">
+  <div class="row"><input class="inp" id="cmdIn" placeholder="جستجوی سریع بخش‌ها، تانل‌ها و دستورات…"><button class="small" onclick="closeCmd()">ESC</button></div>
+  <div class="cmd-list" id="cmdList"></div>
+ </div>
+</div>
+
 <script>
 const $=id=>document.getElementById(id),root=document.documentElement;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -5610,24 +5696,66 @@ root.dataset.theme=th||'dark';
 function setTheme(t){root.dataset.theme=t;try{localStorage.setItem('ot-theme',t)}catch(e){}document.querySelectorAll('.tcard').forEach(c=>c.classList.toggle('on',c.dataset.th==t));redraw();drawDays()}
 $('thBtn').onclick=()=>setTheme(root.dataset.theme=='dark'?'light':'dark');
 
-/* ---------- navigation ---------- */
-const I={dash:'<path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z"/>',traffic:'<path d="M3 3v18h18M7 15l4-4 3 3 5-6"/>',
- tunnel:'<path d="M12 2l8.5 5v10L12 22l-8.5-5V7z"/><path d="M8 12h8M13 9l3 3-3 3"/>',spoof:'<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M13 7l-3 5h4l-3 5"/>',smart:'<path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/>',logs:'<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
- settings:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'};
-const PAGES=[['dash','داشبورد','وضعیت لحظه‌ای تانل و سرور'],['traffic','مصرف پورت‌ها','ترافیک واقعی هر اینباند'],['tunnel','تانل','تانل‌های استاندارد (WSS / Stealth / TLS / QUIC)'],['spoof','تانل اسپوف','استودیو اختصاصی FakeTCP / ICMP و سپر ضد DPI'],['smart','تانل هوشمند','تشخیص خودکار بهترین تانل و ساخت با یک کلیک'],['logs','لاگ‌ها','لاگ تانل، رویدادها و فعالیت پنل'],['settings','تنظیمات','تم، رمز و آپدیت']];
-const ico=k=>`<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${I[k]}</svg>`;
-$('menu').innerHTML=PAGES.map(([k,t])=>`<a href="#${k}" data-p="${k}">${ico(k)}<span>${t}</span></a>`).join('');
+const I={
+ dash:'<path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z"/>',
+ traffic:'<path d="M3 3v18h18M7 15l4-4 3 3 5-6"/>',
+ tunnel:'<path d="M12 2l8.5 5v10L12 22l-8.5-5V7z"/><path d="M8 12h8M13 9l3 3-3 3"/>',
+ spoof:'<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M13 7l-3 5h4l-3 5"/>',
+ smart:'<path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/>',
+ logs:'<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
+ settings:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'
+};
+const PAGES=[
+ ['dash','داشبورد','نمای زنده توپولوژی، ترافیک و سلامت تانل‌ها','ov'],
+ ['traffic','مصرف پورت‌ها','آمار دقیق بایت‌به‌بایت هر اینباند','ov'],
+ ['tunnel','تانل','مدیریت تانل‌های WSS / Stealth Pro+ / TLS / QUIC','tun'],
+ ['spoof','تانل اسپوف','استودیو FakeTCP / ICMP و سپر ضد DPI','tun'],
+ ['smart','تانل هوشمند','نصب خودکار دوطرفه SSH و آنالیز مسیر','tun'],
+ ['logs','لاگ‌ها','لاگ زنده سرویس‌ها، رویدادها و ممیزی پنل','sys'],
+ ['settings','تنظیمات','تم پنل، تغییر رمز، آپدیت و Fake Speed','sys']
+];
+const ico=k=>`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${I[k]}</svg>`;
+const navItem=([k,t])=>`<a href="#${k}" data-p="${k}">${ico(k)}<span>${t}</span>${k=='tunnel'?'<span class="nbadge num" id="nbStd" hidden>0</span>':k=='spoof'?'<span class="nbadge num" id="nbSpf" hidden>0</span>':''}</a>`;
+$('menuOverview').innerHTML=PAGES.filter(p=>p[3]=='ov').map(navItem).join('');
+$('menuTunnel').innerHTML=PAGES.filter(p=>p[3]=='tun').map(navItem).join('');
+$('menuSystem').innerHTML=PAGES.filter(p=>p[3]=='sys').map(navItem).join('');
 $('bnav').innerHTML=PAGES.map(([k,t])=>`<a href="#${k}" data-p="${k}">${ico(k)}<span>${t}</span></a>`).join('');
+
 let PAGE='dash';
-function route(){const h=(location.hash||'#dash').slice(1);PAGE=PAGES.some(p=>p[0]==h)?h:'dash';
+function route(){
+ const h=(location.hash||'#dash').slice(1);PAGE=PAGES.some(p=>p[0]==h)?h:'dash';
  document.querySelectorAll('.page').forEach(p=>p.classList.toggle('on',p.id=='p-'+PAGE));
  document.querySelectorAll('[data-p]').forEach(a=>a.classList.toggle('on',a.dataset.p==PAGE));
  const pg=PAGES.find(p=>p[0]==PAGE);$('pTitle').textContent=pg[1];$('pSub').textContent=pg[2];
  if(PAGE=='traffic')loadTraffic();if(PAGE=='tunnel'){loadCfg();pollJob()}if(PAGE=='spoof'){loadSpoof();pollJob()}if(PAGE=='smart'){loadSmartHw();pollJob()}if(PAGE=='logs'){loadCfg().then(loadLogs)}if(PAGE=='settings'){loadCfg();setTheme(root.dataset.theme)}
- if(PAGE=='dash')setTimeout(redraw,30);window.scrollTo({top:0})}
+ if(PAGE=='dash')setTimeout(redraw,30);window.scrollTo({top:0})
+}
 addEventListener('hashchange',route);
 
-/* ---------- format ---------- */
+function openCmd(){$('cmdMdl').classList.add('show');$('cmdIn').value='';renderCmd('');setTimeout(()=>$('cmdIn').focus(),40)}
+function closeCmd(){$('cmdMdl').classList.remove('show')}
+$('cmdMdl').onclick=e=>{if(e.target==$('cmdMdl'))closeCmd()};
+$('cmdIn').addEventListener('input',e=>renderCmd(e.target.value));
+document.addEventListener('keydown',e=>{
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()=='k'){e.preventDefault();$('cmdMdl').classList.contains('show')?closeCmd():openCmd()}
+ if(e.key=='Escape'&&$('cmdMdl').classList.contains('show'))closeCmd();
+});
+function renderCmd(q){
+ q=(q||'').trim().toLowerCase();
+ const items=PAGES.map(([k,t,s])=>({t,s,fn:()=>{closeCmd();location.hash='#'+k}}));
+ if(ST&&ST.tunnels)ST.tunnels.forEach(t=>items.push({t:'تانل: '+t.name,s:t.transport.toUpperCase()+' :'+t.tport,fn:()=>{closeCmd();if(t.transport=='faketcp'){SPSEL=t.id;location.hash='#spoof'}else{SEL=t.id;location.hash='#tunnel'}}}));
+ items.push({t:'تغییر تم تاریک / روشن',s:'Black Gold / White Gold',fn:()=>{closeCmd();$('thBtn').click()}});
+ const f=q?items.filter(x=>(x.t+' '+x.s).toLowerCase().includes(q)):items;
+ $('cmdList').innerHTML=f.length?f.map((x,i)=>`<div class="cmd-item" onclick="CMD_FNS[${i}]()"><b>${esc(x.t)}</b><span class="mu small">${esc(x.s)}</span></div>`).join(''):'<div class="empty">موردی یافت نشد</div>';
+ window.CMD_FNS=f.map(x=>x.fn);
+}
+async function manualRefresh(){
+ HIST=[];LAT=[];LAST=0;toast('در حال بروزرسانی…');
+ if(PAGE=='traffic')await loadTraffic();
+ else if(PAGE=='spoof')await loadSpoof();
+ else if(PAGE=='tunnel')await loadCfg();
+}
+
 function bits(v){const u=['bps','Kbps','Mbps','Gbps'];let i=0;v=Math.max(0,v||0);while(v>=1000&&i<3){v/=1000;i++}return[v,u[i]]}
 const nfix=v=>v.toFixed(v<10?2:v<100?1:0);
 const bitsStr=v=>{const[n,u]=bits(v);return(u=='bps'?n.toFixed(0):nfix(n))+' '+u};
@@ -5636,39 +5764,45 @@ const fd=s=>{s=Math.floor(s);const d=Math.floor(s/86400),h=Math.floor(s%86400/36
 const ago=t=>{const s=Math.max(0,Date.now()/1000-t);return s<60?'همین الان':s<3600?Math.floor(s/60)+' دقیقه پیش':s<86400?Math.floor(s/3600)+' ساعت پیش':Math.floor(s/86400)+' روز پیش'};
 const tfa=t=>new Date(t*1000).toLocaleString('fa-IR',{dateStyle:'short',timeStyle:'short'});
 const MODEN={medium:'Medium',turbo:'Turbo ⚡',advanced:'Advanced 🚀'};
-/* ---------- in-page confirm dialog (instead of the browser's confirm box) ---------- */
-const ICW='<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>';
-const ICQ='<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></svg>';
-const ICD='<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></svg>';
+
+const ICW='<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>';
+const ICQ='<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></svg>';
+const ICD='<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></svg>';
 function ask(msg,o={}){return new Promise(res=>{const m=$('mdl'),b=$('mdlBox');
  b.classList.toggle('dng',!!o.danger);$('mdlIc').innerHTML=o.icon||(o.danger?ICW:ICQ);$('mdlT').textContent=o.title||(o.danger?'مطمئن هستید؟':'تأیید');
  $('mdlM').textContent=msg;$('mdlOk').textContent=o.ok||(o.danger?'بله، حذف شود':'تأیید');m.classList.add('show');setTimeout(()=>$('mdlNo').focus(),50);
  const done=v=>{m.classList.remove('show');$('mdlOk').onclick=$('mdlNo').onclick=m.onclick=null;document.removeEventListener('keydown',kd);res(v)};
  const kd=e=>{if(e.key=='Escape')done(false);if(e.key=='Enter'&&document.activeElement!=$('mdlNo'))done(true)};
  $('mdlOk').onclick=()=>done(true);$('mdlNo').onclick=()=>done(false);m.onclick=e=>{if(e.target==m)done(false)};document.addEventListener('keydown',kd)})}
-function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2600)}
+function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2500)}
 
-/* ---------- gauges ---------- */
 const C=2*Math.PI*50,A=C*.75;
-const GA=[['cpu','پردازنده (CPU)'],['ram','حافظه (RAM)'],['dl','دریافت'],['ul','ارسال']];
-$('gauges').innerHTML=GA.map(([k,t])=>`<div class="card gauge"><div class="gw"><svg class="g" viewBox="0 0 120 120"><defs><linearGradient id="gg${k}" x1="0" y1="1" x2="1" y2="0"><stop offset="0" style="stop-color:var(--g3)"/><stop offset=".55" style="stop-color:var(--g2)"/><stop offset="1" style="stop-color:var(--g1)"/></linearGradient></defs>
+const GA=[['cpu','پردازنده (CPU)'],['ram','حافظه (RAM)'],['dl','سرعت دریافت'],['ul','سرعت ارسال']];
+$('gauges').innerHTML=GA.map(([k,t])=>`<div class="card gauge"><div class="gw"><svg class="g" viewBox="0 0 120 120"><defs><linearGradient id="gg${k}" x1="0" y1="1" x2="1" y2="0"><stop offset="0" style="stop-color:${k=='dl'?'#0284c7':k=='ul'?'#7c3aed':'var(--g3)'}"/><stop offset="1" style="stop-color:${k=='dl'?'#38bdf8':k=='ul'?'#c084fc':'var(--g1)'}"/></linearGradient></defs>
 <circle class="trk" cx="60" cy="60" r="50" stroke-dasharray="${A} ${C}" transform="rotate(135 60 60)"/>
 <circle class="val" id="${k}A" cx="60" cy="60" r="50" stroke="url(#gg${k})" stroke-dasharray="${A} ${C}" stroke-dashoffset="${A}" transform="rotate(135 60 60)"/></svg>
-<div class="gc"><div class="gv num gt" id="${k}V">0</div><div class="gu num" id="${k}U">&nbsp;</div></div></div><div class="gl" id="${k}L">${t}</div><div class="gs" id="${k}S">&nbsp;</div></div>`).join('');
+<div class="gc"><div class="gv num" id="${k}V">0</div><div class="gu num" id="${k}U">&nbsp;</div></div></div><div class="gl" id="${k}L">${t}</div><div class="gs" id="${k}S">&nbsp;</div></div>`).join('');
 const clamp=p=>Math.max(0,Math.min(1,p||0));
 function arc(k,p,warn){const e=$(k+'A');e.style.strokeDashoffset=A*(1-clamp(p));e.style.stroke=warn?(p>.85?css('--bad'):css('--warn')):`url(#gg${k})`}
 const cur={},raf={};
 function tween(k,to,fn){const from=cur[k]??to,t0=performance.now();cancelAnimationFrame(raf[k]);
- const st=n=>{const p=Math.min((n-t0)/800,1),v=from+(to-from)*(1-Math.pow(1-p,3));cur[k]=v;fn(v);if(p<1)raf[k]=requestAnimationFrame(st)};raf[k]=requestAnimationFrame(st)}
+ const st=n=>{const p=Math.min((n-t0)/700,1),v=from+(to-from)*(1-Math.pow(1-p,3));cur[k]=v;fn(v);if(p<1)raf[k]=requestAnimationFrame(st)};raf[k]=requestAnimationFrame(st)}
 
-/* ---------- charts ---------- */
+let BWIN=150;
+document.querySelectorAll('#bwRange button').forEach(b=>b.onclick=()=>{
+ BWIN=parseInt(b.dataset.sec)||150;
+ document.querySelectorAll('#bwRange button').forEach(x=>x.classList.toggle('on',x==b));
+ hover=null;drawBw();
+});
 function niceMax(v){if(!(v>0))return 1;const e=Math.pow(10,Math.floor(Math.log10(v))),m=v/e;return(m<=1?1:m<=2?2:m<=2.5?2.5:m<=5?5:10)*e}
 function prep(cv){const dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(cv.width!=Math.round(w*dpr)||cv.height!=Math.round(h*dpr)){cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr)}const c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);return[c,w,h]}
 function grid(c,w,h,L,T,ph,mx,fmt){const g=css('--bd'),mu=css('--mu');c.font='11px system-ui,sans-serif';c.textBaseline='middle';c.textAlign='right';
  for(let i=0;i<=4;i++){const y=T+ph-ph*i/4;c.strokeStyle=g;c.lineWidth=1;c.setLineDash(i?[3,6]:[]);c.beginPath();c.moveTo(L,y);c.lineTo(w-6,y);c.stroke();c.setLineDash([]);c.fillStyle=mu;c.fillText(fmt(mx*i/4),L-10,y)}}
-function area(cv,series,colors,fmtY,hi){
- const[c,w,h]=prep(cv),L=70,T=12,B=8,pw=w-L-6,ph=h-T-B;
- let mx=0;series.forEach(s=>s.forEach(v=>{if(v!=null&&v>mx)mx=v}));mx=niceMax(mx*1.12);
+function area(cv,series,colors,fmtY,hi,peakTag){
+ const[c,w,h]=prep(cv),L=72,T=18,B=8,pw=w-L-8,ph=h-T-B;
+ let mx=0,pkVal=0,pkIdx=-1,pkSer=0;
+ series.forEach((s,k)=>s.forEach((v,i)=>{if(v!=null&&v>mx)mx=v;if(v!=null&&v>pkVal){pkVal=v;pkIdx=i;pkSer=k}}));
+ mx=niceMax(mx*1.15);
  grid(c,w,h,L,T,ph,mx,fmtY);
  const n=Math.max(2,...series.map(s=>s.length)),X=i=>L+pw*(i/(n-1)),Y=v=>T+ph-ph*v/mx;
  series.forEach((s,k)=>{const col=colors[k],segs=[];let sg=[];const off=n-s.length;
@@ -5676,61 +5810,152 @@ function area(cv,series,colors,fmtY,hi){
   segs.forEach(sg=>{const p=new Path2D();p.moveTo(sg[0][0],sg[0][1]);
    for(let i=1;i<sg.length;i++){const[x0,y0]=sg[i-1],[x1,y1]=sg[i],m=(x0+x1)/2;p.bezierCurveTo(m,y0,m,y1,x1,y1)}
    const f=new Path2D(p);f.lineTo(sg[sg.length-1][0],T+ph);f.lineTo(sg[0][0],T+ph);f.closePath();
-   const gr=c.createLinearGradient(0,T,0,T+ph);gr.addColorStop(0,col+'55');gr.addColorStop(1,col+'00');c.fillStyle=gr;c.fill(f);
-   c.save();c.shadowColor=col;c.shadowBlur=10;c.strokeStyle=col;c.lineWidth=2.3;c.lineJoin='round';c.stroke(p);c.restore()});
-  const lv=s[s.length-1];if(lv!=null&&hi==null){c.save();c.shadowColor=col;c.shadowBlur=14;c.fillStyle=col;c.beginPath();c.arc(X(n-1),Y(lv),4,0,7);c.fill();c.restore()}});
+   const gr=c.createLinearGradient(0,T,0,T+ph);gr.addColorStop(0,col+'44');gr.addColorStop(1,col+'00');c.fillStyle=gr;c.fill(f);
+   c.save();c.strokeStyle=col;c.lineWidth=2.2;c.lineJoin='round';c.stroke(p);c.restore()});
+  const lv=s[s.length-1];if(lv!=null&&hi==null){c.save();c.shadowColor=col;c.shadowBlur=10;c.fillStyle=col;c.beginPath();c.arc(X(n-1),Y(lv),3.8,0,7);c.fill();c.restore()}});
+ if(peakTag&&pkVal>0&&pkIdx>=0&&hi==null){
+  const off=n-series[pkSer].length,px=X(pkIdx+off),py=Y(pkVal),lbl='Peak '+fmtY(pkVal);
+  c.font='bold 10.5px system-ui,sans-serif';const tw=c.measureText(lbl).width+14,bx=Math.min(Math.max(px-tw/2,L),w-tw-6),by=Math.max(2,py-24);
+  c.fillStyle='rgba(15,23,42,.88)';c.strokeStyle=colors[pkSer];c.lineWidth=1;
+  c.beginPath();c.roundRect?c.roundRect(bx,by,tw,18,6):c.rect(bx,by,tw,18);c.fill();c.stroke();
+  c.fillStyle=colors[pkSer];c.textAlign='center';c.textBaseline='middle';c.fillText(lbl,bx+tw/2,by+9);
+ }
  if(series.every(s=>!s.some(v=>v!=null))){c.textAlign='center';c.fillStyle=css('--mu');c.font='13px Tahoma,system-ui';c.fillText('داده‌ای برای نمایش نیست',L+pw/2,T+ph/2)}
  if(hi!=null){const x=X(hi);c.strokeStyle=css('--g2');c.setLineDash([4,4]);c.beginPath();c.moveTo(x,T);c.lineTo(x,T+ph);c.stroke();c.setLineDash([]);
   series.forEach((s,k)=>{const v=s[hi-(n-s.length)];if(v==null)return;c.fillStyle=css('--bg');c.strokeStyle=colors[k];c.lineWidth=2.5;c.beginPath();c.arc(x,Y(v),5,0,7);c.fill();c.stroke()})}
  return{X,n,L,pw}}
 
-/* ---------- live stats ---------- */
-let HIST=[],LAT=[],LAST=0,ST=null,hover=null,geo=null;
+let HIST=[],LAT=[],LAST=0,ST=null,hover=null,geo=null,PKCONN=0;
 async function getJSON(u){const r=await fetch(u,{cache:'no-store'});if(r.status==401){location.href='login';throw 0}return r.json()}
 async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'X-Req':'1','Content-Type':'application/json'},body:JSON.stringify(b||{})});if(r.status==401){location.href='login';throw 0}return r.json()}
-function drawBw(){geo=area($('cBw'),[HIST.map(x=>x[1]),HIST.map(x=>x[2])],[css('--dl'),css('--ul')],bitsStr,hover)}
-function drawLat(){area($('cLat'),[LAT.map(x=>x[1])],[css('--g2')],v=>v.toFixed(v<10?1:0)+' ms',null)}
+function visHist(){return HIST.slice(-BWIN)}
+function drawBw(){const vh=visHist();geo=area($('cBw'),[vh.map(x=>x[1]),vh.map(x=>x[2])],[css('--dl'),css('--ul')],bitsStr,hover,true)}
+function drawLat(){area($('cLat'),[LAT.map(x=>x[1])],[css('--g2')],v=>v.toFixed(v<10?1:0)+' ms',null,false)}
 function redraw(){if(PAGE=='dash'){drawBw();drawLat()}}
 const cBw=$('cBw');
-function onMove(e){if(!geo||!HIST.length)return;const r=cBw.getBoundingClientRect(),cx=(e.touches?e.touches[0].clientX:e.clientX)-r.left;
- hover=Math.max(0,Math.min(geo.n-1,Math.round((cx-geo.L)/geo.pw*(geo.n-1))));drawBw();const p=HIST[hover-(geo.n-HIST.length)];if(!p)return;const tip=$('tip');
+function onMove(e){const vh=visHist();if(!geo||!vh.length)return;const r=cBw.getBoundingClientRect(),cx=(e.touches?e.touches[0].clientX:e.clientX)-r.left;
+ hover=Math.max(0,Math.min(geo.n-1,Math.round((cx-geo.L)/geo.pw*(geo.n-1))));drawBw();const p=vh[hover-(geo.n-vh.length)];if(!p)return;const tip=$('tip');
  tip.innerHTML=`<b>${new Date(p[0]*1000).toLocaleTimeString('fa-IR')}</b><br><span style="color:var(--dl)">●</span> دریافت: <span class="num">${bitsStr(p[1])}</span><br><span style="color:var(--ul)">●</span> ارسال: <span class="num">${bitsStr(p[2])}</span>`;
  tip.style.opacity=1;tip.style.left=Math.min(Math.max(geo.X(hover)-tip.offsetWidth/2,0),cBw.clientWidth-tip.offsetWidth)+'px'}
 function onLeave(){hover=null;$('tip').style.opacity=0;drawBw()}
 cBw.addEventListener('mousemove',onMove);cBw.addEventListener('mouseleave',onLeave);cBw.addEventListener('touchstart',onMove,{passive:true});cBw.addEventListener('touchmove',onMove,{passive:true});cBw.addEventListener('touchend',()=>setTimeout(onLeave,1500));
 if(window.ResizeObserver)new ResizeObserver(()=>{redraw();drawDays()}).observe(document.querySelector('.main'));
+
 const EVN={up:['وصل شد','var(--ok)'],down:['قطع شد','var(--bad)'],start:['پایش شروع شد','var(--g2)']};
-function evHtml(list){return list.length?list.map(([t,k,n])=>{const e=EVN[k]||[k,'var(--mu)'];return`<li><span class="ev"><i style="background:${e[1]};box-shadow:0 0 8px ${e[1]}"></i>${e[0]}${n?` <span class="chip hl">${esc(n)}</span>`:''}</span><span class="mu small">${ago(t)} · ${tfa(t)}</span></li>`}).join(''):'<li class="empty">رویدادی ثبت نشده</li>'}
-function state(d){if(!d.installed)return['idle','تانل نصب نشده','از بخش «تانل» بسازید'];const many=d.n_tot>1;
- if(d.up)return['ok',many?'همه '+d.n_tot+' تانل متصل و پایدارند':'تانل متصل و پایدار است','وصل از '+new Date(Date.now()-d.up_for*1000).toLocaleString('fa-IR')];
- if(many&&d.n_up>0)return['idle',d.n_up+' از '+d.n_tot+' تانل متصل است','تانل‌های قطع: '+d.tunnels.filter(t=>!t.up).map(t=>t.name).join('، ')];
- return['bad',d.active?(many?'همه تانل‌ها قطع‌اند — در حال اتصال مجدد…':'تانل قطع است — در حال اتصال مجدد…'):'سرویس تانل خاموش است','']}
+function evHtml(list){return list.length?list.map(([t,k,n])=>{const e=EVN[k]||[k,'var(--mu)'];return`<li><span class="ev"><i style="background:${e[1]}"></i>${e[0]}${n?` <span class="chip hl">${esc(n)}</span>`:''}</span><span class="mu small">${ago(t)}</span></li>`}).join(''):'<li class="empty">رویدادی ثبت نشده</li>'}
+
+function state(d){
+ if(!d.installed)return['idle','تانل نصب نشده','از بخش «تانل» یا «تانل هوشمند» بسازید'];
+ const many=d.n_tot>1;
+ if(d.up)return['ok','پایدار · Healthy',`${d.n_up} / ${d.n_tot} تانل فعال و متصل`];
+ if(many&&d.n_up>0)return['idle','نیمه‌متصل',`${d.n_up} از ${d.n_tot} تانل متصل است`];
+ return['bad',d.active?'در حال اتصال…':'سرویس خاموش',`${d.n_up} / ${d.n_tot} تانل فعال`];
+}
+
+function drawTopology(d){
+ $('hubRole').textContent=d.role=='iran'?'سرور ایران (Iran)':d.role=='kharej'?'سرور خارج (Kharej)':'سرور محلی';
+ $('hubIp').textContent=d.local_ip||d.iface||'—';
+ const ts=d.tunnels||[];
+ if(!ts.length){
+  $('topoPeers').innerHTML=`<div class="peer-row" onclick="location.hash='#smart'"><div class="peer-main"><div class="peer-top"><span class="dot idle"></span><span>ساخت اولین تانل</span></div><div class="peer-bot">با یک کلیک از تانل هوشمند بسازید</div></div><span class="ptag goldt">شروع ←</span></div>`;
+  $('topoSvg').innerHTML='<path d="M 10 75 L 210 75" stroke="rgba(212,175,55,.35)" stroke-width="2" stroke-dasharray="5 5" fill="none"/>';
+  return;
+ }
+ $('topoPeers').innerHTML=ts.map(t=>{
+  const sp=t.transport=='faketcp';
+  const peerIp=t.role=='iran'?(t.peers.length?t.peers[0]+(t.peers.length>1?` (+${t.peers.length-1})`:''):'در انتظار خارج…'):(t.peer||'—');
+  const protoTag=sp?(t.rawmode||'FAKETCP').toUpperCase():t.transport.toUpperCase();
+  return`<div class="peer-row" onclick="${sp?`SPSEL='${t.id}';location.hash='#spoof'`:`SEL='${t.id}';location.hash='#tunnel'`}" title="باز کردن تنظیمات ${esc(t.name)}">
+   <div class="peer-main">
+    <div class="peer-top"><span class="dot ${t.up?'ok':t.active?'idle':'bad'}"></span><span>${esc(t.name)}</span><span class="peer-ip num">${esc(peerIp)}</span></div>
+    <div class="peer-bot"><span class="num">${t.lat!=null?t.lat+' ms':'—'}</span><span>·</span><span class="num">${t.users} ${t.role=='iran'?'کاربر':'اتصال'}</span><span>·</span><span class="num">پورت ${t.ports.join(',')}</span></div>
+   </div>
+   <div class="peer-tags">
+    <span class="ptag ${sp?'goldt':''}">${esc(protoTag)}</span>
+    <span class="ptag alt num">:${t.tport}</span>
+   </div>
+  </div>`;
+ }).join('');
+
+ const n=ts.length,H=Math.max(150,n*56);
+ const svg=$('topoSvg');svg.setAttribute('viewBox',`0 0 220 ${H}`);
+ let paths='';
+ ts.forEach((t,i)=>{
+  const y1=H/2,y2=(H/(n+1))*(i+1);
+  const col=t.up?'#38bdf8':t.active?'#f59e0b':'#ef4444';
+  const dPath=`M 6 ${y1} C 95 ${y1}, 125 ${y2}, 214 ${y2}`;
+  paths+=`<path d="${dPath}" stroke="${col}" stroke-opacity="0.22" stroke-width="2.5" fill="none"/>`;
+  if(t.up){
+   paths+=`<path d="${dPath}" stroke="${col}" stroke-width="2" stroke-dasharray="6 10" fill="none"><animate attributeName="stroke-dashoffset" from="32" to="0" dur="1.4s" repeatCount="indefinite"/></path>`;
+   paths+=`<circle r="3.2" fill="#a855f7"><animateMotion dur="${1.8+i*0.25}s" repeatCount="indefinite" path="${dPath}"/></circle>`;
+  }
+ });
+ svg.innerHTML=paths;
+}
+
 function render(d){
  ST=d;const[cls,title,sub]=state(d);
  $('hdDot').className='dot '+cls;$('hdTxt').textContent=!d.installed?'نصب نشده':cls=='ok'?'متصل':cls=='idle'?'نیمه‌متصل':'قطع';
- $('sfState').textContent=$('hdTxt').textContent;$('sfRole').textContent=d.role=='iran'?'ایران':d.role=='kharej'?'خارج':'—';$('sfVer').textContent=d.version;
+ $('sfState').textContent=$('hdTxt').textContent;$('sfRole').textContent=d.role=='iran'?'ایران (Iran)':d.role=='kharej'?'خارج (Kharej)':'—';
+ $('sfVer').textContent=d.version;$('sfVerTop').textContent=d.version;
+ $('topRoleChip').textContent=d.role=='iran'?`ایران · ${d.n_tot} تانل`:d.role=='kharej'?`خارج · ${d.n_tot} تانل`:'Over-Tun';
+
+ const stdC=(d.tunnels||[]).filter(t=>t.transport!='faketcp').length;
+ const spfC=(d.tunnels||[]).filter(t=>t.transport=='faketcp').length;
+ if($('nbStd')){$('nbStd').hidden=!stdC;$('nbStd').textContent=stdC}
+ if($('nbSpf')){$('nbSpf').hidden=!spfC;$('nbSpf').textContent=spfC}
+
  if(PAGE!='dash')return;
- $('orb').className='orb '+cls;$('hTitle').textContent=title;$('hSub').textContent=sub;
- $('hChips').innerHTML=[d.role?[d.role=='iran'?'سرور ایران':'سرور خارج',1]:null,d.mode&&d.installed?[MODEN[d.mode]||d.mode,1]:null,d.n_tot>1?[d.n_tot+' تانل',1]:null,d.n_tot==1&&d.transport?[d.transport.toUpperCase(),0]:null,d.n_tot==1&&d.tport?['Tunnel :'+d.tport,0]:null,d.n_tot==1&&d.peer?['⇄ '+d.peer,0]:null,[d.iface,0]].filter(Boolean).map(([x,g])=>`<span class="chip${g?' hl':''}"><bdi>${esc(x)}</bdi></span>`).join('');
- const lv=LAT.length?LAT[LAT.length-1][1]:null;const pe=$('kPing');pe.textContent=lv==null?'—':lv.toFixed(lv<10?1:0)+' ms';pe.style.color=lv==null?'':lv>150?'var(--warn)':'var(--ok)';
- $('kUp').textContent=d.up?fd(d.up_for):'—';$('kConn').textContent=d.role=='iran'?d.users:Object.values(d.ports).reduce((a,b)=>a+b,0);$('kConnL').textContent=d.role=='kharej'?'اتصال‌های فعال':'کاربران فعال (IP)';
- $('bwTitle').textContent=d.src=='tunnel'?'ترافیک زنده تانل':'ترافیک زنده سرور (کل کارت شبکه)';
- $('dlL').textContent=d.src=='tunnel'?'دریافت تانل':'دریافت سرور';$('ulL').textContent=d.src=='tunnel'?'ارسال تانل':'ارسال سرور';$('kRs').textContent=d.restarts;$('kDown').textContent=fd(d.total_down);
- tween('cpu',d.cpu,v=>$('cpuV').textContent=v.toFixed(0));$('cpuU').textContent='%';arc('cpu',d.cpu/100,d.cpu>60);$('cpuS').innerHTML=`${d.cores} هسته · Load <span class="num">${d.load[0]}</span>`;
- const rp=d.mem_total?d.mem_used/d.mem_total*100:0;tween('ram',rp,v=>$('ramV').textContent=v.toFixed(0));$('ramU').textContent='%';arc('ram',rp/100,rp>60);$('ramS').innerHTML=`<span class="num">${fB(d.mem_used)} / ${fB(d.mem_total)}</span>`;
- const last=HIST[HIST.length-1]||[0,0,0];let pk=[0,0];HIST.forEach(x=>{pk[0]=Math.max(pk[0],x[1]);pk[1]=Math.max(pk[1],x[2])});
+ $('orb').className='orb '+cls;
+ $('hTitle').className='st-val '+cls;$('hTitle').textContent=title;$('hSub').textContent=sub;
+ drawTopology(d);
+
+ const lv=LAT.length?LAT[LAT.length-1][1]:null;
+ $('kPing').textContent=lv==null?'—':lv.toFixed(lv<10?1:0)+' ms';
+ const lb=$('latBadge');
+ if(lv==null){lb.className='lat-badge';lb.textContent='بدون پینگ'}
+ else if(lv<=110){lb.className='lat-badge';lb.textContent='عالی · Good'}
+ else if(lv<=180){lb.className='lat-badge warn';lb.textContent='متوسط · Fair'}
+ else{lb.className='lat-badge bad';lb.textContent='بالا · High'}
+
+ $('hChips').innerHTML=[
+  d.mode&&d.installed?[MODEN[d.mode]||d.mode,1]:null,
+  [d.iface,0],
+  d.cores?[d.cores+' vCPU',0]:null
+ ].filter(Boolean).map(([x,g])=>`<span class="chip${g?' hl':''}"><bdi>${esc(x)}</bdi></span>`).join('');
+
+ $('kUp').textContent=d.up?fd(d.up_for):'—';
+ const curC=d.role=='iran'?d.users:Object.values(d.ports).reduce((a,b)=>a+b,0);
+ if(curC>PKCONN)PKCONN=curC;
+ $('kConn').textContent=curC;$('pkConn').textContent=PKCONN;
+ $('kConnL').textContent=d.role=='kharej'?'اتصال‌های فعال · Connections':'کاربران فعال · Active IPs';
+ $('actPortsChip').textContent=Object.keys(d.ports||{}).length+' پورت فعال';
+ $('kRs').textContent=d.restarts;$('kDown').textContent=fd(d.total_down);
+
+ const last=HIST[HIST.length-1]||[0,0,0];
+ const[dn,du]=bits(last[1]);$('dlV').textContent=du=='bps'?dn.toFixed(0):nfix(dn);$('dlU').textContent=du;
+ const[un,uu]=bits(last[2]);$('ulV').textContent=uu=='bps'?un.toFixed(0):nfix(un);$('ulU').textContent=uu;
+ const tIn=(d.led_in||0)+(d.led_out||0)>0?d.led_in:d.rx_total;
+ const tOut=(d.led_in||0)+(d.led_out||0)>0?d.led_out:d.tx_total;
+ $('totXfer').textContent=fB((tIn||0)+(tOut||0));
+ $('totSplit').textContent=`↓ ${fB(tIn||0)} · ↑ ${fB(tOut||0)}`;
+
+ tween('cpu',d.cpu,v=>$('cpuV').textContent=v.toFixed(0));$('cpuU').textContent='%';arc('cpu',d.cpu/100,d.cpu>65);$('cpuS').innerHTML=`${d.cores} هسته · Load <span class="num">${d.load[0]}</span>`;
+ const rp=d.mem_total?d.mem_used/d.mem_total*100:0;tween('ram',rp,v=>$('ramV').textContent=v.toFixed(0));$('ramU').textContent='%';arc('ram',rp/100,rp>70);$('ramS').innerHTML=`<span class="num">${fB(d.mem_used)} / ${fB(d.mem_total)}</span>`;
+ let pk=[0,0];HIST.forEach(x=>{pk[0]=Math.max(pk[0],x[1]);pk[1]=Math.max(pk[1],x[2])});
  const scale=d.link_mbps>0?d.link_mbps*1e6:Math.max(niceMax(Math.max(...pk)*1.1),10e6);
- [['dl',1,0],['ul',2,1]].forEach(([k,i,j])=>{tween(k,last[i],v=>{const[n,u]=bits(v);$(k+'V').textContent=u=='bps'?n.toFixed(0):nfix(n);$(k+'U').textContent=u});arc(k,last[i]/scale,false);
-  $(k+'S').innerHTML=(d.link_mbps>0?'ظرفیت ':'پیک ۲.۵ دقیقه: ')+`<span class="num">${bitsStr(d.link_mbps>0?scale:pk[j])}</span>`});
- $('dEv').innerHTML=evHtml(d.events.slice(0,8));
- $('dTunCard').hidden=d.n_tot<1;if(d.n_tot>=1)$('dTun').innerHTML=d.tunnels.map(t=>{const sp=t.transport=='faketcp';return`<li class="clk" onclick="${sp?`SPSEL='${t.id}';location.hash='#spoof'`:`SEL='${t.id}';location.hash='#tunnel'`}" title="باز کردن مدیریت"><span class="dot ${t.up?'ok':t.active?'idle':'bad'}"></span><span class="nm">${esc(t.name)}</span><span class="chip${sp?' spbadge':''}" dir="ltr">${sp?'SPOOF':'STD'} · ${t.transport.toUpperCase()} :${t.tport}</span><span class="chip hide-sm num">${t.ports.join(',')}</span><span class="mu small num" style="min-width:58px;text-align:left">${t.lat!=null?t.lat+' ms':'—'}</span><span class="mu small" style="min-width:64px;text-align:left"><span class="num">${t.users}</span> کاربر</span></li>`}).join('');
+ [['dl',1,0],['ul',2,1]].forEach(([k,i,j])=>{arc(k,last[i]/scale,false);$(k+'S').innerHTML='پیک: '+`<span class="num">${bitsStr(pk[j])}</span>`});
+
+ $('dEv').innerHTML=evHtml(d.events.slice(0,7));
  const lv2=LAT.map(x=>x[1]).filter(v=>v!=null);$('pingAvg').textContent=lv2.length?'avg '+(lv2.reduce((a,b)=>a+b,0)/lv2.length).toFixed(1)+' ms':'';
- if(hover==null)drawBw();drawLat()}
+ if(hover==null)drawBw();drawLat()
+}
 async function tick(){
  try{const d=await getJSON('api/stats?since='+LAST);HIST=HIST.concat(d.hist).slice(-150);LAT=LAT.concat(d.lat).slice(-100);
   if(d.hist.length)LAST=d.hist[d.hist.length-1][0];render(d)}
  catch(e){if(e!==0){$('hdDot').className='dot bad';$('hdTxt').textContent='پنل در دسترس نیست'}}
- setTimeout(tick,PAGE=='dash'?1000:3000)}
+ setTimeout(tick,PAGE=='dash'?1000:3000)
+}
 
 /* ---------- traffic ---------- */
 let TR=null,dayGeo=null;
@@ -5744,15 +5969,15 @@ async function loadTraffic(){try{TR=await getJSON('api/traffic')}catch(e){return
  $('tRows').innerHTML=rows.length?rows.map(r=>{const t=r.total[0]+r.total[1];return`<tr><td><span class="pbadge${r.active?'':' off'} num"><i></i>${r.port}</span></td><td>${r.tunnel?`<span class="chip hl">${esc(r.tunnel)}</span>`:'<span class="mu">—</span>'}</td><td class="num" title="${r.tcp||0} اتصال TCP">${r.conns||0}</td><td class="num">${fB(r.today[1])}</td><td class="num">${fB(r.today[0])}</td><td class="num">${fB(r.week[0]+r.week[1])}</td><td class="num"><b>${fB(t)}</b></td><td><div class="share"><b style="width:${(t/tot*100).toFixed(1)}%"></b></div></td></tr>`}).join(''):'<tr><td colspan="8" class="empty">هنوز ترافیکی ثبت نشده</td></tr>';
  const kh=TR.role=='kharej';document.body.classList.toggle('trkh',kh);$('thU').textContent=kh?'اتصال‌های فعال':'کاربران (IP)';
  if(kh){$('tRows').innerHTML=rows.length?rows.map(r=>`<tr><td><span class="pbadge num"><i></i>${r.port}</span></td><td>${r.tunnel?`<span class="chip hl">${esc(r.tunnel)}</span>`:'—'}</td><td class="num">${r.conns||0}</td></tr>`).join(''):'<tr><td colspan="3" class="empty">پورتی تعریف نشده</td></tr>'}
- if(TR.role=='kharej'){$('tNote').innerHTML='آمار دقیق مصرف هر پورت روی <b>پنل سرور ایران</b> ثبت می‌شود (همان‌جا که کاربران وصل می‌شوند). اینجا فقط اتصال‌های باز هر پورت دیده می‌شود.'}
+ if(TR.role=='kharej'){$('tNote').innerHTML='آمار دقیق مصرف هر پورت روی <b>پنل سرور ایران</b> ثبت می‌شود. اینجا اتصال‌های باز هر پورت دیده می‌شود.'}
  drawDays()}
 function drawDays(){if(!TR||PAGE!='traffic')return;const cv=$('cDays'),[c,w,h]=prep(cv),L=70,T=12,B=26,pw=w-L-6,ph=h-T-B,d=TR.days;
  let mx=0;d.forEach(x=>mx=Math.max(mx,x[1]+x[2]));mx=niceMax(mx*1.12||1);grid(c,w,h,L,T,ph,mx,v=>fB(v));
  const bw=pw/d.length,g1=css('--dl'),g2=css('--ul'),mu=css('--mu');dayGeo={L,bw,n:d.length};
  d.forEach((x,i)=>{const bx=L+i*bw+bw*.2,ww=bw*.6,hd=ph*x[2]/mx,hu=ph*x[1]/mx;
-  c.save();c.shadowColor=g1;c.shadowBlur=x[2]?10:0;const gr=c.createLinearGradient(0,T+ph-hd,0,T+ph);gr.addColorStop(0,g1);gr.addColorStop(1,g1+'88');c.fillStyle=gr;
-  c.beginPath();c.roundRect?c.roundRect(bx,T+ph-hd,ww,hd,[5,5,0,0]):c.rect(bx,T+ph-hd,ww,hd);c.fill();c.restore();
-  c.fillStyle=g2;c.beginPath();c.roundRect?c.roundRect(bx,T+ph-hd-hu,ww,hu,[5,5,0,0]):c.rect(bx,T+ph-hd-hu,ww,hu);c.fill();
+  const gr=c.createLinearGradient(0,T+ph-hd,0,T+ph);gr.addColorStop(0,g1);gr.addColorStop(1,g1+'88');c.fillStyle=gr;
+  c.beginPath();c.roundRect?c.roundRect(bx,T+ph-hd,ww,hd,[4,4,0,0]):c.rect(bx,T+ph-hd,ww,hd);c.fill();
+  c.fillStyle=g2;c.beginPath();c.roundRect?c.roundRect(bx,T+ph-hd-hu,ww,hu,[4,4,0,0]):c.rect(bx,T+ph-hd-hu,ww,hu);c.fill();
   if(i%2==(d.length-1)%2){c.fillStyle=mu;c.font='10px system-ui';c.textAlign='center';c.textBaseline='top';c.fillText(x[0].slice(5),bx+ww/2,T+ph+8)}})}
 $('cDays').addEventListener('mousemove',e=>{if(!dayGeo||!TR)return;const r=e.target.getBoundingClientRect(),i=Math.floor((e.clientX-r.left-dayGeo.L)/dayGeo.bw);const x=TR.days[i],tip=$('tip2');
  if(!x){tip.style.opacity=0;return}tip.innerHTML=`<b class="num">${x[0]}</b><br><span style="color:var(--dl)">●</span> دانلود: <span class="num">${fB(x[2])}</span><br><span style="color:var(--ul)">●</span> آپلود: <span class="num">${fB(x[1])}</span>`;
@@ -5764,10 +5989,10 @@ async function resetTraffic(){if(!await ask('همه آمار مصرف پورت�
 let CFG=null,ROLEPICK='',SEL=null,NEWMODE=false;
 function segBind(id,cb){document.querySelectorAll('#'+id+' button').forEach(b=>b.onclick=()=>{if(cb&&cb(b.dataset.v)===false)return;document.querySelectorAll('#'+id+' button').forEach(x=>x.classList.toggle('on',x==b))})}
 const segVal=id=>(document.querySelector('#'+id+' button.on')||{}).dataset?.v;
-const MH={wss:'WSS (پیشنهادی): WebSocket+TLS با سوکت‌های موازی پرسرعت (بدون محدودیت Yamux)؛ سازگار با اینترنت ایران',stealth:"Stealth Pro+: ضد Active Probing کامل (Double-Nginx + مسیر و هدر مخفی تصادفی + Let's Encrypt TLS 1.3 + سایت پوششی واقعی)",tls:'TLS: TCP+TLS مستقیم با سوکت‌های موازی و کمترین تاخیر؛ با Let\'s Encrypt بسیار سریع و امن',quic:'QUIC: روی UDP با گواهی معتبر؛ مناسب خطوط پرنوسان',kcp:'KCP: روی UDP برای خطوط با پکت‌لاس شدید'};
+const MH={wss:'WSS (پیشنهادی): WebSocket+TLS با سوکت‌های موازی پرسرعت؛ سازگار با اینترنت ایران',stealth:"Stealth Pro+: ضد Active Probing کامل (Double-Nginx + Let's Encrypt TLS 1.3 + سایت پوششی)",tls:'TLS: TCP+TLS مستقیم با سوکت‌های موازی و کمترین تاخیر',quic:'QUIC: روی UDP با گواهی معتبر؛ مناسب خطوط پرنوسان',kcp:'KCP: روی UDP برای خطوط با پکت‌لاس شدید'};
 segBind('wMethod',v=>{$('wMethodH').textContent=MH[v];if(v=='stealth')document.querySelectorAll('#wCert button').forEach(b=>b.classList.toggle('on',b.dataset.v=='le'))});segBind('wMode');segBind('kMode');segBind('wCert',v=>{if(segVal('wMethod')=='stealth'&&v=='self'){toast('در حالت Stealth فقط گواهی معتبر Let\'s Encrypt مجاز است');return false}});
-segBind('segMode',v=>{if(CFG&&v!=CFG.mode)act('mode',[v],'حالت سرعت همه تانل‌ها '+MODEN[v]+' شود؟ تانل‌ها حدود ۱ ثانیه قطع و وصل می‌شوند.');return false});
-segBind('segMux',v=>{const t=curT();if(t&&(v=='on')!=!!t.mux)act('mux',[v],'مالتی‌پلکسینگ تانل «'+t.name+'» '+(v=='on'?'روشن':'خاموش')+' شود؟ (روی سرور مقابل هم همین تنظیم را بزنید)');return false});
+segBind('segMode',v=>{if(CFG&&v!=CFG.mode)act('mode',[v],'حالت سرعت همه تانل‌ها '+MODEN[v]+' شود؟');return false});
+segBind('segMux',v=>{const t=curT();if(t&&(v=='on')!=!!t.mux)act('mux',[v],'مالتی‌پلکسینگ تانل «'+t.name+'» '+(v=='on'?'روشن':'خاموش')+' شود؟');return false});
 segBind('spMode',()=>{SH_DIRTY=true});
 ['spSni','spTtl','spPorts','spBad'].forEach(k=>{const el=$(k);if(el)el.addEventListener('change',()=>{SH_DIRTY=true})});
 segBind('segMethod',v=>{const t=curT();if(t&&v!=t.transport)act('method',[v],'روش تانل «'+t.name+'» '+v.toUpperCase()+' شود؟');return false});
@@ -5789,39 +6014,38 @@ function renderTun(){const c=CFG;if(!c)return;const stds=c.tunnels.filter(t=>t.t
  $('newTitle').textContent=has?'افزودن تانل جدید':'ساخت تانل جدید';
  document.querySelectorAll('.nomode').forEach(e=>e.style.display=c.tunnels.length>0?'none':'');
  $('tunGrid').innerHTML=stds.map(t=>`<div class="tun${t.id==SEL&&!NEWMODE?' on':''}" onclick="selTun('${t.id}')"><div class="th"><span class="dot ${t.up?'ok':t.active?'idle':'bad'}"></span><span class="tn">${esc(t.name)}</span><span class="chip hl">${t.role=='iran'?'ایران':'خارج'}</span></div>
-  <div class="tm"><span class="chip">${t.transport.toUpperCase()}</span><span class="chip">پورت تانل <span class="num">${t.tport}</span></span><span class="chip">اینباند <span class="num">${t.ports.join(',')}</span></span></div>
-  <div class="ts"><span>${t.up?(t.role=='iran'&&t.peers.length>1?t.peers.length+' سرور خارج متصل':'متصل'):t.active?'در حال اتصال…':'خاموش'}</span><span class="num">${t.role=='kharej'&&t.peer?'⇄ '+esc(t.peer):t.peers.length==1?'⇄ '+esc(t.peers[0]):''}</span></div></div>`).join('')+
-  `<div class="tun tadd${NEWMODE?' on':''}" onclick="openNew()"><div><div class="plus">+</div>تانل جدید<div class="mh">مثلاً اتصال این سرور به یک سرور خارج دیگر</div></div></div>`;
+  <div class="tm"><span class="chip">${t.transport.toUpperCase()}</span><span class="chip">پورت <span class="num">${t.tport}</span></span><span class="chip">اینباند <span class="num">${t.ports.join(',')}</span></span></div>
+  <div class="ts"><span>${t.up?(t.role=='iran'&&t.peers.length>1?t.peers.length+' خارج متصل':'متصل'):t.active?'در حال اتصال…':'خاموش'}</span><span class="num">${t.role=='kharej'&&t.peer?'⇄ '+esc(t.peer):t.peers.length==1?'⇄ '+esc(t.peers[0]):''}</span></div></div>`).join('')+
+  `<div class="tun tadd${NEWMODE?' on':''}" onclick="openNew()"><div><div class="plus">+</div>تانل جدید<div class="mh">اتصال به یک سرور دیگر</div></div></div>`;
  const t=curT();if(!t||showNew)return;
  document.querySelectorAll('.ir-only').forEach(e=>e.style.display=t.role=='iran'?'':'none');document.querySelectorAll('.kh-only').forEach(e=>e.style.display=t.role=='kharej'?'':'none');
- document.querySelectorAll('.stealth-only').forEach(e=>e.style.display=(t.role=='iran'&&t.transport=='stealth')?'':'none');
  $('tHead').textContent='تانل «'+t.name+'»';$('tRole').textContent=t.role=='iran'?'سرور ایران':'سرور خارج';
- $('tInfo').innerHTML=`<dt>نام</dt><dd>${esc(t.name)}</dd><dt>وضعیت</dt><dd style="color:${t.up?'var(--ok)':'var(--bad)'}">${t.up?'متصل':t.active?'در حال اتصال':'خاموش'}</dd><dt>روش</dt><dd>${t.transport.toUpperCase()}</dd><dt>پورت تانل</dt><dd class="num">${t.tport}</dd><dt>حالت سرعت</dt><dd>${MODEN[c.mode]||c.mode}</dd><dt>پورت‌های اینباند</dt><dd class="num">${t.ports.join(' , ')||'—'}</dd>${t.sni?`<dt>دامنه / SNI</dt><dd class="num">${esc(t.sni)}</dd>`:''}<dt>گواهی SSL</dt><dd>${t.certmode=='le'?'<span style="color:var(--ok)">Let\'s Encrypt (معتبر)</span>':'خودامضا'}</dd>${t.role=='kharej'&&t.peer?`<dt>سرور ایران</dt><dd class="num">${esc(t.peer)}</dd>`:''}${t.role=='iran'?`<dt>سرورهای خارج متصل</dt><dd class="num">${t.peers.length?t.peers.map(esc).join(' , '):'—'}</dd>`:''}<dt>UDP</dt><dd>${t.udp?'فعال':'غیرفعال'}</dd>`;
+ $('tInfo').innerHTML=`<dt>نام</dt><dd>${esc(t.name)}</dd><dt>وضعیت</dt><dd style="color:${t.up?'var(--ok)':'var(--bad)'}">${t.up?'متصل':t.active?'در حال اتصال':'خاموش'}</dd><dt>روش</dt><dd>${t.transport.toUpperCase()}</dd><dt>پورت تانل</dt><dd class="num">${t.tport}</dd><dt>حالت سرعت</dt><dd>${MODEN[c.mode]||c.mode}</dd><dt>پورت‌های اینباند</dt><dd class="num">${t.ports.join(' , ')||'—'}</dd>${t.sni?`<dt>دامنه / SNI</dt><dd class="num">${esc(t.sni)}</dd>`:''}<dt>گواهی SSL</dt><dd>${t.certmode=='le'?'<span style="color:var(--ok)">Let\'s Encrypt</span>':'خودامضا'}</dd>${t.role=='kharej'&&t.peer?`<dt>سرور ایران</dt><dd class="num">${esc(t.peer)}</dd>`:''}${t.role=='iran'?`<dt>سرورهای خارج متصل</dt><dd class="num">${t.peers.length?t.peers.map(esc).join(' , '):'—'}</dd>`:''}<dt>UDP</dt><dd>${t.udp?'فعال':'غیرفعال'}</dd>`;
  if(document.activeElement!=$('rnIn'))$('rnIn').value=t.name;
  document.querySelectorAll('#segMode button').forEach(b=>b.classList.toggle('on',b.dataset.v==c.mode));
  document.querySelectorAll('#segMux button').forEach(b=>b.classList.toggle('on',b.dataset.v==(t.mux?'on':'off')));
-
  document.querySelectorAll('#segMethod button').forEach(b=>b.classList.toggle('on',b.dataset.v==t.transport));
  const smBox=$('segMethod').closest('.mbox');if(smBox)smBox.style.display=(t.role=='kharej'&&(t.transport=='tls'||t.transport=='wss'))?'':'none';
- const ps=t.pstatus||{};$('pList').innerHTML=t.ports.length?t.ports.map(p=>`<span class="pchip num${ps[p]?' perr':''}" title="${ps[p]?esc(ps[p]=='port not allowed'?'این پورت روی سرور ایران اضافه نشده':ps[p]):'فعال'}">${p}<button title="حذف" onclick="delPort(${p})">✕</button></span>`).join(''):'<span class="mh">پورتی تعریف نشده</span>';
- if(t.role=='iran'){$('codeBox').value=t.code||'';const lk=t.iplock||[];$('ipLockSt').innerHTML=lk.length?'وضعیت: <b style="color:var(--ok)">قفل‌شده روی '+lk.map(esc).join(' , ')+'</b>':'وضعیت: باز (محافظت با مسیر و هدر مخفی)';if(document.activeElement!=$('ipLockIn'))$('ipLockIn').value=lk.join(',')}if(t.role=='kharej'&&$('rcIp').dataset.t!=t.id){$('rcIp').value=t.peer||'';$('rcIp').dataset.t=t.id}}
+ const ps=t.pstatus||{};$('pList').innerHTML=t.ports.length?t.ports.map(p=>`<span class="pchip num${ps[p]?' perr':''}">${p}<button title="حذف" onclick="delPort(${p})">✕</button></span>`).join(''):'<span class="mh">پورتی تعریف نشده</span>';
+ if(t.role=='iran'){$('codeBox').value=t.code||'';const lk=t.iplock||[];$('ipLockSt').innerHTML=lk.length?'وضعیت: <b style="color:var(--ok)">قفل‌شده روی '+lk.map(esc).join(' , ')+'</b>':'وضعیت: باز';if(document.activeElement!=$('ipLockIn'))$('ipLockIn').value=lk.join(',')}if(t.role=='kharej'&&$('rcIp').dataset.t!=t.id){$('rcIp').value=t.peer||'';$('rcIp').dataset.t=t.id}}
 function showOut(t,ok){const o=$('mOut');o.hidden=false;o.innerHTML=`<span class="${ok?'lo':'le'}">${esc(t)}</span>`}
 async function act(action,args,q,o){if(q&&!await ask(q,o||{}))return false;document.body.classList.add('busy');showOut('در حال اجرا…',true);let ok=false;
  try{const d=await post('api/manage',{action,args,tid:SEL});ok=d.ok;showOut(d.output,d.ok);toast(d.ok?'انجام شد ✅':'انجام نشد ❌')}catch(e){if(e!==0)toast('خطا در ارتباط با پنل')}
  document.body.classList.remove('busy');await loadCfg();return ok}
 async function addPort(){const v=$('pIn').value.trim();if(!/^\d{1,5}$/.test(v)){toast('پورت نامعتبر است');return}if(await act('port-add',[v],'پورت '+v+' به تانل «'+curT().name+'» اضافه شود؟'))$('pIn').value=''}
 $('pIn').addEventListener('keydown',e=>{if(e.key=='Enter')addPort()});
-function delPort(p){act('port-del',[String(p)],'پورت '+p+' از تانل «'+curT().name+'» حذف شود؟ کاربرانی که از این پورت استفاده می‌کنند قطع می‌شوند.',{danger:true,title:'حذف پورت '+p+'؟',ok:'بله، حذف شود'})}
-async function renameTun(){const v=$('rnIn').value.trim(),t=curT();if(!v||v.length>24||NAMEBAD.test(v)){toast('نام نامعتبر است (حداکثر ۲۴ حرف، بدون علامت‌های خاص)');return}if(v==t.name)return;await act('rename',[v])}
-async function reconnect(){const ip=$('rcIp').value.trim(),code=$('rcCode').value.replace(/\s+/g,'');if(!ip||!code){toast('IP و کد اتصال را وارد کنید');return}if(await act('reconnect',[ip,code],'تانل «'+curT().name+'» با این کد دوباره وصل شود؟'))$('rcCode').value=''}
+function delPort(p){act('port-del',[String(p)],'پورت '+p+' حذف شود؟',{danger:true,title:'حذف پورت '+p+'؟',ok:'بله، حذف شود'})}
+async function renameTun(){const v=$('rnIn').value.trim(),t=curT();if(!v||v.length>24||NAMEBAD.test(v)){toast('نام نامعتبر است');return}if(v==t.name)return;await act('rename',[v])}
+async function reconnect(){const ip=$('rcIp').value.trim(),code=$('rcCode').value.replace(/\s+/g,'');if(!ip||!code){toast('IP و کد اتصال را وارد کنید');return}if(await act('reconnect',[ip,code],'تانل «'+curT().name+'» دوباره وصل شود؟'))$('rcCode').value=''}
 function copyText(t){const done=()=>toast('کپی شد ✅');if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(t).then(done,()=>fallback());else fallback();
  function fallback(){const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();done()}}
 function copyCode(){copyText($('codeBox').value)}
 function runAudit(){act('audit',[])}
-function ipLockAuto(){act('iplock',['auto'],'مسیر تانل فقط روی IP سرورهای خارج فعلی قفل شود؟ (سرور خارج جدید را بعداً می‌توانید دستی اضافه کنید)')}
+function ipLockAuto(){act('iplock',['auto'],'مسیر تانل فقط روی IP سرورهای خارج فعلی قفل شود؟')}
 function ipLockSet(){const v=$('ipLockIn').value.replace(/\s+/g,'');if(!v){toast('حداقل یک IP وارد کنید');return}act('iplock-set',[v],'مسیر تانل فقط برای IPهای واردشده باز باشد؟')}
-function ipLockOff(){act('iplock',['off'],'قفل IP برداشته شود؟ (محافظت مسیر و هدر مخفی همچنان فعال می‌ماند)')}
-/* ---------- dedicated spoof pro studio (v6.0) ---------- */
+function ipLockOff(){act('iplock',['off'],'قفل IP برداشته شود؟')}
+
+/* ---------- spoof studio ---------- */
 let SP=null,SPSEL=null,SPNEW=false,SPTAB='tuns',SPLOG_RAW='',SPLOG_DPI='',SP_DIRTY=false,SH_DIRTY=false;
 segBind('swRaw');segBind('swCiph');segBind('swAuth');segBind('swMode');segBind('skMode');
 segBind('seRaw',()=>{SP_DIRTY=true});segBind('seCiph',()=>{SP_DIRTY=true});segBind('seAuth',()=>{SP_DIRTY=true});
@@ -5842,20 +6066,14 @@ async function loadSpoof(){try{SP=await getJSON('api/spoof')}catch(e){return}
   ['udp2raw '+(SP.udp2raw?'آماده':'نصب خودکار'),SP.udp2raw?1:0],
   ['NFQUEUE '+(sh.on?'فعال':'خاموش'),sh.on?1:0],
   sh.on?['Decoy: '+sh.sni,0]:null,
-  sh.on?['TTL='+sh.ttl+(sh.badsum?' · BadSum':''),0]:null,
-  SP.role?[SP.role=='iran'?'نقش سرور: ایران':'نقش سرور: خارج',0]:null
+  SP.role?[SP.role=='iran'?'ایران':'خارج',0]:null
  ].filter(Boolean).map(([x,g])=>`<span class="chip${g?' hl':''}"><bdi>${esc(x)}</bdi></span>`).join('');
  $('spKTun').textContent=actN+' / '+ts.length;
  $('spKSh').textContent=sh.on?sh.mode.toUpperCase():'خاموش';$('spKSh').style.color=sh.on?'var(--ok)':'var(--mu)';
  $('spKIns').textContent=sh.inspected||0;$('spKFake').textContent=sh.fake_sent||0;$('spKFrag').textContent=sh.frag_sent||0;
  $('spBadge').textContent=sh.on?'فعال ('+sh.mode.toUpperCase()+')':'خاموش';$('spBadge').style.color=sh.on?'var(--ok)':'var(--mu)';
  $('spUpChip').textContent=sh.on&&sh.uptime?'مدت فعالیت: '+fd(sh.uptime):'غیرفعال';
- $('spMarkInfo').innerHTML='بسته‌های تزریق‌شده (Mark 0x40000000): <b class="num">'+(sh.mark_pkts||0)+'</b>';
- if(SP.role=='iran'){
-  $('spRoleHint').innerHTML='<b>نکته مهم برای سرور ایران:</b> سپر ضد DPI روی <b>بسته‌های خروجی (TLS ClientHello)</b> عمل می‌کند. برای اسپوف کردن هندشیک تانل‌های WSS/TLS/Stealth، بهتر است این سپر را روی <b>سرور خارج</b> فعال کنید. برای ضد DPI دوطرفه بدون نیاز به دامنه، از تب «تانل‌های اسپوف (FakeTCP / ICMP)» استفاده کنید.';
- }else{
-  $('spRoleHint').innerHTML='<b>سپر ضد DPI آماده اجرا:</b> فقط روی ۵ بسته اول هر اتصال خروجی TLS/WSS/Stealth عمل می‌کند (۰٪ افت سرعت) و با <code>--queue-bypass</code> حتی هنگام توقف سرویس مانع قطعی تانل می‌شود.';
- }
+ $('spMarkInfo').innerHTML='Mark 0x40000000: <b class="num">'+(sh.mark_pkts||0)+'</b>';
  if(!SH_DIRTY){
   document.querySelectorAll('#spMode button').forEach(b=>b.classList.toggle('on',b.dataset.v==sh.mode));
   if(document.activeElement!=$('spSni'))$('spSni').value=sh.sni||'www.aparat.com';
@@ -5863,7 +6081,7 @@ async function loadSpoof(){try{SP=await getJSON('api/spoof')}catch(e){return}
   if(document.activeElement!=$('spPorts'))$('spPorts').value=sh.ports||'auto';
   $('spBad').checked=!!sh.badsum;
  }
- $('spRuleRows').innerHTML=sh.rules&&sh.rules.length?sh.rules.map(r=>`<tr><td class="num"><b>:${r.port}</b></td><td class="num">${r.pkts}</td><td class="num">${fB(r.bytes)}</td><td><span class="chip">NFQUEUE #200 · Fail-Open</span></td><td><span style="color:var(--ok)">● فعال</span></td></tr>`).join(''):'<tr><td colspan="5" class="empty">قانون فعالی ثبت نشده — برای شروع، یکی از پروفایل‌ها را انتخاب و «فعال‌سازی» بزنید</td></tr>';
+ $('spRuleRows').innerHTML=sh.rules&&sh.rules.length?sh.rules.map(r=>`<tr><td class="num"><b>:${r.port}</b></td><td class="num">${r.pkts}</td><td class="num">${fB(r.bytes)}</td><td><span class="chip">NFQUEUE #200</span></td><td><span style="color:var(--ok)">● فعال</span></td></tr>`).join(''):'<tr><td colspan="5" class="empty">قانون فعالی ثبت نشده</td></tr>';
  if(!ts.some(t=>t.id==SPSEL))SPSEL=ts.length?ts[0].id:null;
  renderSpoofTuns();
  if(PAGE=='spoof'){if(SPTAB=='shield')loadSpLogs('dpi');if(SPTAB=='tuns'&&curSp())loadSpTunLog()}}
@@ -5872,12 +6090,12 @@ function renderSpoofTuns(){if(!SP)return;const ts=SP.tunnels;
  $('spTunGrid').innerHTML=ts.map(t=>`<div class="tun${t.id==SPSEL&&!SPNEW?' on':''}" onclick="selSp('${t.id}')"><div class="th"><span class="dot ${t.up&&t.raw_active?'ok':t.active?'idle':'bad'}"></span><span class="tn">${esc(t.name)}</span><span class="chip hl">${t.role=='iran'?'ایران':'خارج'}</span></div>
   <div class="tm"><span class="chip spbadge">${esc(t.rawmode.toUpperCase())}</span><span class="chip">${esc(t.rawcipher.toUpperCase())} / ${esc(t.rawauth.toUpperCase())}</span><span class="chip num">:${t.tport}</span></div>
   <div class="ts"><span>FRP: ${t.active?'فعال':'خاموش'} · Raw: ${t.raw_active?'فعال':'خاموش'}</span><span class="num">${t.lat!=null?t.lat+' ms':'—'} · ${t.users||0} کاربر</span></div></div>`).join('')+
-  `<div class="tun tadd${SPNEW?' on':''}" onclick="openSpNew()"><div><div class="plus">+</div>ساخت تانل اسپوف جدید<div class="mh">FakeTCP · ICMP · UDP Raw</div></div></div>`;
+  `<div class="tun tadd${SPNEW?' on':''}" onclick="openSpNew()"><div><div class="plus">+</div>ساخت تانل اسپوف جدید<div class="mh">FakeTCP · ICMP · UDP</div></div></div>`;
  $('spNew').hidden=!SPNEW;const t=curSp();$('spHave').hidden=SPNEW||!t;
  if(!t||SPNEW)return;
  $('spTHead').textContent='تانل اسپوف «'+t.name+'»';$('spTRole').textContent=t.role=='iran'?'سرور ایران':'سرور خارج';
  $('spLedFrp').className='hled'+(t.active?' ok':'');$('spLedRaw').className='hled'+(t.raw_active?' ok':'');
- $('spTInfo').innerHTML=`<dt>نام</dt><dd>${esc(t.name)}</dd><dt>وضعیت اتصال</dt><dd style="color:${t.up&&t.raw_active?'var(--ok)':'var(--bad)'}">${t.up&&t.raw_active?'متصل و پایدار':t.active?'در حال اتصال…':'خاموش'}</dd><dt>موتور Raw</dt><dd><span class="chip spbadge">${esc(t.rawmode.toUpperCase())}</span> · ${esc(t.rawcipher.toUpperCase())} · ${esc(t.rawauth.toUpperCase())}</dd><dt>پورت تانل</dt><dd class="num">${t.tport}</dd><dt>پورت‌های سرویس</dt><dd class="num">${t.ports.join(' , ')||'—'}</dd><dt>پینگ / کاربران</dt><dd class="num">${t.lat!=null?t.lat+' ms':'—'} · ${t.users||0} کاربر</dd>${t.role=='kharej'&&t.peer?`<dt>سرور ایران</dt><dd class="num">${esc(t.peer)}</dd>`:''}${t.role=='iran'?`<dt>سرورهای خارج متصل</dt><dd class="num">${t.peers.length?t.peers.map(esc).join(' , '):'—'}</dd>`:''}<dt>UDP اینباند</dt><dd>${t.udp?'فعال':'غیرفعال'}</dd>`;
+ $('spTInfo').innerHTML=`<dt>نام</dt><dd>${esc(t.name)}</dd><dt>وضعیت</dt><dd style="color:${t.up&&t.raw_active?'var(--ok)':'var(--bad)'}">${t.up&&t.raw_active?'متصل و پایدار':t.active?'در حال اتصال…':'خاموش'}</dd><dt>موتور Raw</dt><dd><span class="chip spbadge">${esc(t.rawmode.toUpperCase())}</span> · ${esc(t.rawcipher.toUpperCase())} · ${esc(t.rawauth.toUpperCase())}</dd><dt>پورت تانل</dt><dd class="num">${t.tport}</dd><dt>پورت‌های سرویس</dt><dd class="num">${t.ports.join(' , ')||'—'}</dd><dt>پینگ / کاربران</dt><dd class="num">${t.lat!=null?t.lat+' ms':'—'} · ${t.users||0} کاربر</dd>${t.role=='kharej'&&t.peer?`<dt>سرور ایران</dt><dd class="num">${esc(t.peer)}</dd>`:''}${t.role=='iran'?`<dt>سرورهای خارج متصل</dt><dd class="num">${t.peers.length?t.peers.map(esc).join(' , '):'—'}</dd>`:''}<dt>UDP اینباند</dt><dd>${t.udp?'فعال':'غیرفعال'}</dd>`;
  document.querySelectorAll('.sp-ir-only').forEach(e=>e.style.display=t.role=='iran'?'':'none');
  document.querySelectorAll('.sp-kh-only').forEach(e=>e.style.display=t.role=='kharej'?'':'none');
  if(document.activeElement!=$('spRnIn'))$('spRnIn').value=t.name;
@@ -5888,7 +6106,7 @@ function renderSpoofTuns(){if(!SP)return;const ts=SP.tunnels;
   document.querySelectorAll('#seAuth button').forEach(b=>b.classList.toggle('on',b.dataset.v==t.rawauth));
  }
  $('spPList').innerHTML=t.ports.length?t.ports.map(p=>`<span class="pchip num">${p}<button title="حذف" onclick="spDelPort(${p})">✕</button></span>`).join(''):'<span class="mh">پورتی تعریف نشده</span>';
- if(t.role=='iran'){$('spCodeBox').value=t.code||'';const lk=t.iplock||[];$('spLockSt').innerHTML=lk.length?'وضعیت: <b style="color:var(--ok)">قفل کرنل فعال روی '+lk.map(esc).join(' , ')+'</b>':'وضعیت: باز (محافظت با امضای رمزنگاری)';if(document.activeElement!=$('spLockIn'))$('spLockIn').value=lk.join(',')}
+ if(t.role=='iran'){$('spCodeBox').value=t.code||'';const lk=t.iplock||[];$('spLockSt').innerHTML=lk.length?'وضعیت: <b style="color:var(--ok)">قفل کرنل فعال روی '+lk.map(esc).join(' , ')+'</b>':'وضعیت: باز';if(document.activeElement!=$('spLockIn'))$('spLockIn').value=lk.join(',')}
  if(t.role=='kharej'&&$('spRcIp').dataset.t!=t.id){$('spRcIp').value=t.peer||'';$('spRcIp').dataset.t=t.id}}
 
 function openSpNew(){SPNEW=true;renderSpoofTuns();$('spNew').scrollIntoView({behavior:'smooth',block:'start'})}
@@ -5896,33 +6114,33 @@ function closeSpNew(){SPNEW=false;renderSpoofTuns()}
 function selSp(id){SPSEL=id;SPNEW=false;SP_DIRTY=false;$('spMOut').hidden=true;renderSpoofTuns();loadSpTunLog();$('spHave').scrollIntoView({behavior:'smooth',block:'start'})}
 function pickSpRole(r){document.querySelectorAll('[data-sr]').forEach(c=>c.classList.toggle('on',c.dataset.sr==r));$('spFIran').hidden=r!='iran';$('spFKharej').hidden=r!='kharej';(r=='iran'?$('spFIran'):$('spFKharej')).scrollIntoView({behavior:'smooth',block:'start'})}
 function spPreset(id,m,sni,ttl,bad){SH_DIRTY=true;document.querySelectorAll('#spPresets .pcard').forEach(c=>c.classList.toggle('on',c.dataset.pr==id));
- document.querySelectorAll('#spMode button').forEach(b=>b.classList.toggle('on',b.dataset.v==m));$('spSni').value=sni;$('spTtl').value=ttl;$('spBad').checked=bad;toast('پروفایل انتخاب شد — روی «فعال‌سازی / ذخیره» بزنید')}
+ document.querySelectorAll('#spMode button').forEach(b=>b.classList.toggle('on',b.dataset.v==m));$('spSni').value=sni;$('spTtl').value=ttl;$('spBad').checked=bad;toast('پروفایل انتخاب شد')}
 
 async function spAct(action,args,q,o){if(q&&!await ask(q,o||{}))return false;document.body.classList.add('busy');const out=$('spMOut');out.hidden=false;out.innerHTML='<span class="lo">در حال اجرا…</span>';let ok=false;
  try{const d=await post('api/manage',{action,args,tid:SPSEL});ok=d.ok;out.innerHTML=`<span class="${d.ok?'lo':'le'}">${esc(d.output)}</span>`;toast(d.ok?'انجام شد ✅':'انجام نشد ❌')}catch(e){if(e!==0)toast('خطا در ارتباط با پنل')}
  document.body.classList.remove('busy');await loadSpoof();await loadCfg();return ok}
 async function spRename(){const v=$('spRnIn').value.trim(),t=curSp();if(!v||v.length>24||NAMEBAD.test(v)){toast('نام نامعتبر است');return}if(v==t.name)return;await spAct('rename',[v])}
 async function spEditRaw(){const rm=segVal('seRaw')||'faketcp',cp=segVal('seCiph')||'none',au=segVal('seAuth')||'crc32';
- if(await spAct('spoof-edit',[rm,cp,au],'موتور Raw به '+rm.toUpperCase()+' / '+cp.toUpperCase()+' / '+au.toUpperCase()+' تغییر یابد؟ پس از تغییر، کد جدید را روی سرور خارج وارد کنید.'))SP_DIRTY=false}
-async function spRekey(){if(await spAct('spoof-rekey',[],'کلید امنیتی جدید ساخته شود؟ سرور خارج تا وارد کردن کد جدید موقتاً قطع می‌شود.',{danger:true,title:'چرخش کلید امنیتی؟',ok:'بله، کلید جدید بساز'}))SP_DIRTY=false}
-async function spAddPort(){const v=$('spPIn').value.trim();if(!/^\d{1,5}$/.test(v)){toast('پورت نامعتبر است');return}if(await spAct('port-add',[v],'پورت '+v+' به تانل اسپوف اضافه شود؟'))$('spPIn').value=''}
+ if(await spAct('spoof-edit',[rm,cp,au],'موتور Raw به '+rm.toUpperCase()+' / '+cp.toUpperCase()+' / '+au.toUpperCase()+' تغییر یابد؟'))SP_DIRTY=false}
+async function spRekey(){if(await spAct('spoof-rekey',[],'کلید امنیتی جدید ساخته شود؟',{danger:true,title:'چرخش کلید امنیتی؟',ok:'بله، بساز'}))SP_DIRTY=false}
+async function spAddPort(){const v=$('spPIn').value.trim();if(!/^\d{1,5}$/.test(v)){toast('پورت نامعتبر است');return}if(await spAct('port-add',[v],'پورت '+v+' اضافه شود؟'))$('spPIn').value=''}
 $('spPIn').addEventListener('keydown',e=>{if(e.key=='Enter')spAddPort()});
 function spDelPort(p){spAct('port-del',[String(p)],'پورت '+p+' حذف شود؟',{danger:true,title:'حذف پورت '+p+'؟',ok:'بله، حذف شود'})}
-async function spReconnect(){const ip=$('spRcIp').value.trim(),code=$('spRcCode').value.replace(/\s+/g,'');if(!ip||!code){toast('IP و کد اتصال را وارد کنید');return}if(await spAct('reconnect',[ip,code],'تانل اسپوف با کد جدید دوباره وصل شود؟'))$('spRcCode').value=''}
-function spLockAuto(){spAct('iplock',['auto'],'پورت تانل اسپوف در لایه کرنل (raw PREROUTING) فقط برای IP سرور خارج متصل باز بماند و هر اتک یا پروب دیگر مسدود شود؟')}
-function spLockSet(){const v=$('spLockIn').value.replace(/\s+/g,'');if(!v){toast('حداقل یک IP سرور خارج وارد کنید');return}spAct('iplock-set',[v],'پورت تانل اسپوف فقط برای IPهای واردشده باز باشد؟')}
+async function spReconnect(){const ip=$('spRcIp').value.trim(),code=$('spRcCode').value.replace(/\s+/g,'');if(!ip||!code){toast('IP و کد اتصال را وارد کنید');return}if(await spAct('reconnect',[ip,code],'تانل اسپوف دوباره وصل شود؟'))$('spRcCode').value=''}
+function spLockAuto(){spAct('iplock',['auto'],'پورت تانل اسپوف در کرنل فقط برای IP سرور خارج متصل باز بماند؟')}
+function spLockSet(){const v=$('spLockIn').value.replace(/\s+/g,'');if(!v){toast('حداقل یک IP وارد کنید');return}spAct('iplock-set',[v],'پورت تانل اسپوف فقط برای IPهای واردشده باز باشد؟')}
 function spLockOff(){spAct('iplock',['off'],'قفل کرنل IP برداشته شود؟')}
-async function spRemove(){const t=curSp();if(!t)return;if(!await ask('تانل اسپوف «'+t.name+'» و سرویس udp2raw آن حذف شود؟',{danger:true,title:'حذف تانل اسپوف؟',icon:ICD,ok:'بله، حذف شود'}))return;if(await spAct('remove-tunnel',[])){SPSEL=null;await loadSpoof()}}
+async function spRemove(){const t=curSp();if(!t)return;if(!await ask('تانل اسپوف «'+t.name+'» حذف شود؟',{danger:true,title:'حذف تانل اسپوف؟',icon:ICD,ok:'بله، حذف شود'}))return;if(await spAct('remove-tunnel',[])){SPSEL=null;await loadSpoof()}}
 
 async function applySpoof(st){const m=segVal('spMode')||'combo',sni=$('spSni').value.trim()||'www.aparat.com',ttl=String(Math.max(1,Math.min(15,parseInt($('spTtl').value)||4))),bad=$('spBad').checked?'1':'0',pts=$('spPorts').value.replace(/\s+/g,'')||'auto';
- if(!await ask(st=='on'?'سپر DPI Spoof با حالت '+m.toUpperCase()+' و دامنه '+sni+' روی پورت‌های '+pts+' فعال شود؟':'سپر DPI Spoof غیرفعال شود؟'))return;
+ if(!await ask(st=='on'?'سپر DPI Spoof با حالت '+m.toUpperCase()+' فعال شود؟':'سپر DPI Spoof غیرفعال شود؟'))return;
  document.body.classList.add('busy');try{const d=await post('api/manage',{action:'spoof',args:[st,m,sni,ttl,bad,pts],tid:''});const o=$('spShieldOut');o.hidden=false;o.innerHTML=`<span class="${d.ok?'lo':'le'}">${esc(d.output)}</span>`;toast(d.ok?'انجام شد ✅':'انجام نشد ❌')}catch(e){}
  SH_DIRTY=false;document.body.classList.remove('busy');loadSpoof()}
-async function runSpoofTest(){document.body.classList.add('busy');const o=$('spDiagOut');o.innerHTML='<span class="lo">در حال اجرای عیب‌یابی ۵ مرحله‌ای…</span>';
+async function runSpoofTest(){document.body.classList.add('busy');const o=$('spDiagOut');o.innerHTML='<span class="lo">در حال اجرای عیب‌یابی…</span>';
  try{const d=await post('api/manage',{action:'spoof-test',args:[],tid:''});o.innerHTML=colorLog(d.output||'');toast(d.ok?'عیب‌یابی انجام شد ✅':'خطا در تست')}catch(e){}
  document.body.classList.remove('busy');loadSpoof()}
-async function runSpoofProbe(){document.body.classList.add('busy');const o=$('spDiagOut');o.innerHTML='<span class="lo">در حال ارسال بسته آزمایشی TLS و بررسی تزریق NFQUEUE…</span>';
- try{const d=await post('api/manage',{action:'spoof-probe',args:[],tid:''});o.innerHTML=colorLog(d.output||'');toast(d.ok?'تزریق پکت تأیید شد ✅':'نتیجه را در کنسول ببینید')}catch(e){}
+async function runSpoofProbe(){document.body.classList.add('busy');const o=$('spDiagOut');o.innerHTML='<span class="lo">در حال ارسال بسته آزمایشی TLS…</span>';
+ try{const d=await post('api/manage',{action:'spoof-probe',args:[],tid:''});o.innerHTML=colorLog(d.output||'');toast(d.ok?'تزریق پکت تأیید شد ✅':'نتیجه را ببینید')}catch(e){}
  document.body.classList.remove('busy');loadSpoof()}
 
 async function loadSpTunLog(){const src=segVal('spLogSrc')||'raw';await loadSpLogs(src)}
@@ -5937,32 +6155,33 @@ function setupSpoofIran(){const nm=$('swName').value.trim(),rm=segVal('swRaw')||
  if(CFG&&CFG.tunnels.some(t=>t.name==nm)){toast('تانلی با این نام وجود دارد');return}
  if(!/^\d{1,5}$/.test(tp)){toast('پورت تانل نامعتبر است');return}
  if(!/^\d{1,5}(,\d{1,5})*$/.test(pts)){toast('پورت‌های سرویس را درست وارد کنید');return}
- if(key&&!/^[A-Za-z0-9_-]{6,32}$/.test(key)){toast('کلید اختصاصی باید ۶ تا ۳۲ حرف انگلیسی/عدد باشد');return}
- startJob('setup-spoof-iran',[rm,tp,pts,$('swUdp').checked?'y':'n',md,nm,cp,au,key],'تانل اسپوف «'+nm+'» با حالت '+rm.toUpperCase()+' ('+cp+'/'+au+') روی پورت '+tp+' ساخته شود؟','new')}
+ if(key&&!/^[A-Za-z0-9_-]{6,32}$/.test(key)){toast('کلید اختصاصی باید ۶ تا ۳۲ کاراکتر باشد');return}
+ startJob('setup-spoof-iran',[rm,tp,pts,$('swUdp').checked?'y':'n',md,nm,cp,au,key],'تانل اسپوف «'+nm+'» ساخته شود؟','new')}
 function setupSpoofKharej(){const ip=$('skIp').value.trim(),code=$('skCode').value.replace(/\s+/g,''),nm=$('skName').value.trim();
  if(!ip||code.length<20){toast('IP سرور ایران و کد اسپوف را وارد کنید');return}
  if(nm.length>24||NAMEBAD.test(nm)){toast('نام نامعتبر است');return}
  startJob('setup-kharej',[ip,code,segVal('skMode')||'advanced',nm],'این سرور خارج به تانل اسپوف ایران وصل شود؟','new')}
 function spJobClose(){JOBCLOSED=JOBLAST;$('spJobCard').hidden=true;$('jobCard').hidden=true;if(!SPNEW){$('swName').value='';$('swPorts').value='';$('skCode').value='';$('skName').value=''}}
 async function removeTunnel(){const t=curT();if(!t)return;
- if(!await ask('تانل «'+t.name+'» (پورت '+t.tport+'، اینباند '+t.ports.join(',')+') از این سرور حذف می‌شود و کاربرانش قطع می‌شوند. این کار قابل بازگشت نیست.',{danger:true,title:'حذف تانل «'+t.name+'»؟',icon:ICD,ok:'بله، حذف شود'}))return;
+ if(!await ask('تانل «'+t.name+'» حذف شود؟',{danger:true,title:'حذف تانل «'+t.name+'»؟',icon:ICD,ok:'بله، حذف شود'}))return;
  if(await act('remove-tunnel',[])){SEL=null;await loadCfg()}}
-/* jobs */
-let JOBT=null,JOBCODE='',JOBCLOSED=0,JOBLAST=0;
-let PREVIDS=null;async function startJob(action,args,q,tid){if(q&&!await ask(q))return;PREVIDS=CFG?CFG.tunnels.map(t=>t.id):[];try{const d=await post('api/job',{action,args,tid});if(!d.ok){toast(d.output);return}const jc=$(PAGE=='smart'?'smJobCard':PAGE=='spoof'?'spJobCard':'jobCard');jc.hidden=false;jc.scrollIntoView({behavior:'smooth'});pollJob()}catch(e){}}
+
+/* ---------- jobs ---------- */
+let JOBT=null,JOBCODE='',JOBCLOSED=0,JOBLAST=0,PREVIDS=null;
+async function startJob(action,args,q,tid){if(q&&!await ask(q))return;PREVIDS=CFG?CFG.tunnels.map(t=>t.id):[];try{const d=await post('api/job',{action,args,tid});if(!d.ok){toast(d.output);return}const jc=$(PAGE=='smart'?'smJobCard':PAGE=='spoof'?'spJobCard':'jobCard');jc.hidden=false;jc.scrollIntoView({behavior:'smooth'});pollJob()}catch(e){}}
 function setupIran(){const mth=segVal('wMethod'),cm=mth=='stealth'?'le':segVal('wCert'),ports=$('wPorts').value.replace(/\s+/g,''),tp=$('wTport').value.trim(),sni=$('wSni').value.trim(),decoy=$('wDecoy').value.trim(),nm=$('wName').value.trim();
- if(!nm||nm.length>24||NAMEBAD.test(nm)){toast('یک نام برای تانل بنویسید (حداکثر ۲۴ حرف، بدون علامت‌های خاص)');$('wName').focus();return}
+ if(!nm||nm.length>24||NAMEBAD.test(nm)){toast('نام تانل را درست وارد کنید');$('wName').focus();return}
  if(CFG&&CFG.tunnels.some(t=>t.name==nm)){toast('تانلی با این نام وجود دارد');return}
- if(!sni||sni.length<3){toast(cm=='le'?'دامنه متصل به IP سرور ایران را وارد کنید':'دامنه SNI را وارد کنید');$('wSni').focus();return}
+ if(!sni||sni.length<3){toast('دامنه / SNI را وارد کنید');$('wSni').focus();return}
  if(!/^\d{1,5}(,\d{1,5})*$/.test(ports)){toast('پورت‌های سرویس را درست وارد کنید');return}if(!/^\d{1,5}$/.test(tp)){toast('پورت تانل نامعتبر است');return}
- startJob('setup-iran',[mth,tp,sni,ports,$('wUdp').checked?'y':'n',segVal('wMode'),nm,cm,decoy],'تانل «'+nm+'» با روش '+mth.toUpperCase()+' ('+(cm=='le'?"Let's Encrypt":'Self-Signed')+') روی پورت '+tp+' ساخته شود؟','new')}
+ startJob('setup-iran',[mth,tp,sni,ports,$('wUdp').checked?'y':'n',segVal('wMode'),nm,cm,decoy],'تانل «'+nm+'» ساخته شود؟','new')}
 function setupKharej(){const ip=$('kIp').value.trim(),code=$('kCode').value.replace(/\s+/g,''),nm=$('kName').value.trim();if(!ip||code.length<20){toast('IP و کد اتصال را وارد کنید');return}
  if(nm.length>24||NAMEBAD.test(nm)){toast('نام نامعتبر است');return}
- startJob('setup-kharej',[ip,code,segVal('kMode'),nm],'این سرور با کد اتصال به سرور ایران وصل شود؟','new')}
+ startJob('setup-kharej',[ip,code,segVal('kMode'),nm],'این سرور به سرور ایران وصل شود؟','new')}
 function runUpdate(){startJob('update',[],'اسکریپت و پنل آپدیت شود؟ تانل‌ها قطع نمی‌شوند.');location.hash='#tunnel'}
 function colorLog(t){return esc(t).split('\n').map(l=>/ERROR|\[E\]|failed|error/i.test(l)?`<span class="le">${l}</span>`:/WARN|Warning|\[W\]/.test(l)?`<span class="lw">${l}</span>`:/OK:|success|connected|ready|established/i.test(l)?`<span class="lo">${l}</span>`:l).join('\n')}
 async function pollJob(){clearTimeout(JOBT);let j;try{j=await getJSON('api/job')}catch(e){return}
- if(!j.action){return}JOBLAST=j.start||0;
+ if(!j.action)return;JOBLAST=j.start||0;
  if(!j.running&&(JOBCLOSED==j.start||Date.now()/1000-j.start>600))return;
  const isSmJob=PAGE=='smart';
  const isSpJob=!isSmJob&&(j.action=='setup-spoof-iran'||PAGE=='spoof');
@@ -5975,7 +6194,7 @@ async function pollJob(){clearTimeout(JOBT);let j;try{j=await getJSON('api/job')
  if(isSmJob)$('smJobOpen').hidden=j.running||!okk;
  if(j.running)JOBT=setTimeout(pollJob,1500);else{const fresh=PREVIDS&&j.action.startsWith('setup')&&okk;if(fresh){NEWMODE=false;SPNEW=false}
   loadCfg().then(()=>{if(fresh){const nt=CFG.tunnels.find(t=>!PREVIDS.includes(t.id));if(nt){SM_CREATED=nt;if(nt.transport=='faketcp')SPSEL=nt.id;else SEL=nt.id;renderTun()}PREVIDS=null;
-   if(SM_PENDING_SHIELD&&okk){const sh=SM_PENDING_SHIELD;SM_PENDING_SHIELD=null;post('api/manage',{action:'spoof',args:['on',sh.mode,sh.sni,String(sh.ttl),sh.badsum?'1':'0','auto'],tid:''}).then(r=>{toast(r.ok?'سپر DPI Spoof نیز خودکار فعال شد 🛡':'سپر DPI فعال نشد')})}}
+   if(SM_PENDING_SHIELD&&okk){const sh=SM_PENDING_SHIELD;SM_PENDING_SHIELD=null;post('api/manage',{action:'spoof',args:['on',sh.mode,sh.sni,String(sh.ttl),sh.badsum?'1':'0','auto'],tid:''}).then(r=>{toast(r.ok?'سپر DPI Spoof نیز فعال شد 🛡':'سپر DPI فعال نشد')})}}
    if(PAGE=='spoof')loadSpoof()});
   if(j.action=='update'&&okk)setTimeout(()=>location.reload(),4000)}}
 function copyJobCode(){copyText(JOBCODE)}
@@ -5986,11 +6205,11 @@ let LOGTXT='',LOGT=null,LT='tun';
 function logTab(t){LT=t;document.querySelectorAll('#logTabs button').forEach(b=>b.classList.toggle('on',b.dataset.t==t));$('lgTun').hidden=t!='tun';$('lgEv').hidden=t!='ev';$('lgAu').hidden=t!='au';loadLogs()}
 document.querySelectorAll('#logTabs button').forEach(b=>b.onclick=()=>logTab(b.dataset.t));
 segBind('lvl',()=>{setTimeout(showLogs,0)});$('lgQ').addEventListener('input',showLogs);$('lgN').onchange=loadLogs;
-const AUN={'login':'ورود به پنل','logout':'خروج','restart':'ری‌استارت تانل','stop':'توقف تانل','start':'شروع تانل','mode':'تغییر حالت سرعت','port-add':'افزودن پورت','port-del':'حذف پورت','method':'تغییر روش','reconnect':'اتصال مجدد','remove-tunnel':'حذف تانل','password change':'تغییر رمز','traffic reset':'صفر کردن آمار','setup-iran (start)':'ساخت تانل ایران','setup-kharej (start)':'اتصال سرور خارج','rename':'تغییر نام تانل','update (start)':'آپدیت','fakespeed':'تنظیم نمایش سرعت','audit':'تست امنیت ضد پروب','iplock':'قفل IP ضد پروب','iplock-set':'تنظیم قفل IP','mux':'تغییر TCP Mux','spoof':'تنظیم سپر DPI Spoof','spoof-test':'تست سلامت اسپوف','setup-spoof-iran (start)':'ساخت تانل اسپوف ایران','spoof-probe':'تست زنده تزریق پکت','spoof-edit':'ویرایش موتور Raw اسپوف','spoof-rekey':'چرخش کلید امنیتی اسپوف','smart-analyze':'آنالیز تانل هوشمند','smart-ssh-test':'تست SSH سرور مقابل','smart-deploy (start)':'تانل خودکار دوطرفه (SSH)'};
+const AUN={'login':'ورود به پنل','logout':'خروج','restart':'ری‌استارت تانل','stop':'توقف تانل','start':'شروع تانل','mode':'تغییر حالت سرعت','port-add':'افزودن پورت','port-del':'حذف پورت','method':'تغییر روش','reconnect':'اتصال مجدد','remove-tunnel':'حذف تانل','password change':'تغییر رمز','traffic reset':'صفر کردن آمار','setup-iran (start)':'ساخت تانل ایران','setup-kharej (start)':'اتصال سرور خارج','rename':'تغییر نام تانل','update (start)':'آپدیت','fakespeed':'تنظیم نمایش سرعت','audit':'تست امنیت','iplock':'قفل IP','iplock-set':'تنظیم قفل IP','mux':'تغییر TCP Mux','spoof':'تنظیم سپر DPI','spoof-test':'تست اسپوف','setup-spoof-iran (start)':'ساخت تانل اسپوف','spoof-probe':'تست تزریق پکت','spoof-edit':'ویرایش موتور Raw','spoof-rekey':'چرخش کلید اسپوف','smart-analyze':'آنالیز هوشمند','smart-ssh-test':'تست SSH','smart-deploy (start)':'نصب دوطرفه SSH'};
 async function loadLogs(){clearTimeout(LOGT);if(PAGE!='logs')return;
  try{if(LT=='tun'){const d=await getJSON('api/logs?n='+$('lgN').value+'&t='+encodeURIComponent($('lgT').value||''));LOGTXT=d.logs||'';showLogs()}
   else if(LT=='ev'){$('evList').innerHTML=evHtml(await getJSON('api/events'))}
-  else{const a=await getJSON('api/audit');$('auRows').innerHTML=a.length?a.map(([t,ip,ac,ok,dt])=>{const k=ac.split(' ')[0],nm=AUN[ac]||AUN[k]||ac;return`<tr><td class="small">${tfa(t)}</td><td><b>${esc(nm)}</b> <span class="mu num small">${esc(ac.slice(k.length))}</span></td><td>${ok?'<span style="color:var(--ok)">موفق</span>':'<span style="color:var(--bad)">ناموفق</span>'}</td><td class="num small">${esc(ip)}</td><td class="mu small num" style="max-width:280px;overflow:hidden;text-overflow:ellipsis">${esc(dt)}</td></tr>`}).join(''):'<tr><td colspan="5" class="empty">فعالیتی ثبت نشده</td></tr>'}}catch(e){}
+  else{const a=await getJSON('api/audit');$('auRows').innerHTML=a.length?a.map(([t,ip,ac,ok,dt])=>{const k=ac.split(' ')[0],nm=AUN[ac]||AUN[k]||ac;return`<tr><td class="small">${tfa(t)}</td><td><b>${esc(nm)}</b> <span class="mu num small">${esc(ac.slice(k.length))}</span></td><td>${ok?'<span style="color:var(--ok)">موفق</span>':'<span style="color:var(--bad)">ناموفق</span>'}</td><td class="num small">${esc(ip)}</td><td class="mu small num" style="max-width:260px;overflow:hidden;text-overflow:ellipsis">${esc(dt)}</td></tr>`}).join(''):'<tr><td colspan="5" class="empty">فعالیتی ثبت نشده</td></tr>'}}catch(e){}
  if(LT=='tun'&&$('lgAuto').checked)LOGT=setTimeout(loadLogs,5000)}
 $('lgAuto').onchange=loadLogs;$('lgT').onchange=loadLogs;
 function showLogs(){const lv=segVal('lvl'),q=$('lgQ').value.trim().toLowerCase();
@@ -6005,10 +6224,7 @@ async function changePw(){const o=$('pwOld').value,n=$('pwNew').value;if(n.lengt
 async function saveFake(){try{const d=await post('api/fakespeed',{on:$('fkOn').checked,mult:parseFloat($('fkMult').value)||2.5,floor:parseFloat($('fkFloor').value)||0,ping_mult:parseFloat($('fkPing').value)||1});toast(d.output);if(d.ok){HIST=[];LAT=[];LAST=0}}catch(e){}}
 async function logout(){try{await post('api/logout')}catch(e){}location.href='login'}
 
-
-
-
-/* ---------- dual-server zero-touch SSH auto-deploy (v6.0) ---------- */
+/* ---------- dual-server SSH deploy ---------- */
 document.querySelectorAll('#smSubTabs button').forEach(b=>b.onclick=()=>smSubTab(b.dataset.smt));
 function smSubTab(k){
  document.querySelectorAll('#smSubTabs button').forEach(b=>b.classList.toggle('on',b.dataset.smt==k));
@@ -6019,7 +6235,7 @@ const ADMH={
  'spoof-auto':'اسپوف: تانل Raw Socket روی هسته پرسرعت QUIC (بدون نیاز به دامنه) روی هر دو سرور',
  faketcp:'تانل اسپوف FakeTCP (udp2raw + QUIC) بدون نیاز به دامنه روی هر دو سرور',
  icmp:'تانل اسپوف ICMP (مخفی داخل پینگ) روی هر دو سرور',
- wss:'تانل WSS (WebSocket + TLS) با سوکت‌های موازی پرسرعت (بدون محدودیت Yamux) + سپر ضد DPI روی خارج',
+ wss:'تانل WSS (WebSocket + TLS) با سوکت‌های موازی پرسرعت + سپر ضد DPI روی خارج',
  stealth:'تانل Stealth Pro+ (Double-Nginx TLS 1.3 + Let\'s Encrypt) — نیازمند دامنه متصل به IP ایران',
  tls:'تانل TLS مستقیم با سوکت‌های موازی و کمترین پینگ + سپر ضد DPI روی خارج'
 };
@@ -6028,7 +6244,6 @@ segBind('adMethod',v=>{$('adMethodH').textContent=ADMH[v]||''});
 function syncAdRole(r){
  const isIr=r!='kharej';
  $('adRoleH').textContent=isIr?'اتصال SSH به سرور خارج و پیکربندی هم‌زمان هر دو سرور':'اتصال SSH به سرور ایران و پیکربندی هم‌زمان هر دو سرور';
- $('adSshPortL').textContent='پورت SSH';
  $('adSshPassL').textContent=isIr?'رمز root سرور خارج':'رمز root سرور ایران';
  $('adIrTag').textContent=isIr?'همین سرور':'اتصال با SSH';$('adIrTag').className='chip'+(isIr?'':' hl');
  $('adKhTag').textContent=isIr?'اتصال با SSH':'همین سرور';$('adKhTag').className='chip'+(isIr?' hl':'');
@@ -6059,10 +6274,10 @@ async function runDualDeploy(){
  const nm=$('adName').value.trim(),dom=$('adDom').value.trim();
  if(!ir||!kh){toast('آی‌پی هر دو سرور ایران و خارج را وارد کنید');return}
  if(!pw){toast('رمز SSH سرور مقابل را وارد کنید');$('adSshPass').focus();return}
- if(!/^\d{1,5}(,\d{1,5})*$/.test(pts)){toast('پورت‌های سرویس (مثل 2022,2053) را درست وارد کنید');$('adPorts').focus();return}
- if(m=='stealth'&&!dom){toast('برای Stealth Pro+ باید دامنه متصل به IP ایران را وارد کنید');$('adDom').focus();return}
+ if(!/^\d{1,5}(,\d{1,5})*$/.test(pts)){toast('پورت‌های سرویس را درست وارد کنید');$('adPorts').focus();return}
+ if(m=='stealth'&&!dom){toast('برای Stealth Pro+ دامنه را وارد کنید');$('adDom').focus();return}
  if(nm&&(nm.length>24||NAMEBAD.test(nm))){toast('نام تانل نامعتبر است');return}
- const q='تانل خودکار دوطرفه بین ایران ('+ir+') و خارج ('+kh+') با روش '+m.toUpperCase()+' روی پورت‌های '+pts+' اجرا شود؟\n(رمز SSH شما هیچ‌جا ذخیره نمی‌شود)';
+ const q='تانل خودکار دوطرفه بین ایران ('+ir+') و خارج ('+kh+') با روش '+m.toUpperCase()+' اجرا شود؟\n(رمز SSH شما هیچ‌جا ذخیره نمی‌شود)';
  if(!await ask(q,{title:'تأیید نصب خودکار هر دو سرور',ok:'🚀 بله، شروع کن'}))return;
  PREVIDS=CFG?CFG.tunnels.map(t=>t.id):[];
  try{
@@ -6093,10 +6308,10 @@ function sendSmartToDual(){
  $('adUdp').checked=$('smUdp').checked;
  smSubTab('dual');
  $('adSshPass').focus();
- toast('تنظیمات برنده به نصب دوطرفه منتقل شد — رمز SSH را بزنید و شروع کنید 🚀');
+ toast('تنظیمات برنده به نصب دوطرفه منتقل شد 🚀');
 }
 
-/* ---------- smart tunnel advisor (v6.0) ---------- */
+/* ---------- smart tunnel advisor ---------- */
 let SM_HW=null,SM_DATA=null,SM_PICK=null,SM_CREATED=null,SM_PENDING_SHIELD=null;
 segBind('smRole',v=>{syncSmartRole(v)});
 segBind('smCat');
@@ -6117,7 +6332,7 @@ async function loadSmartHw(){
   ['BBR '+(h.bbr?'فعال':'فعال‌سازی خودکار'),h.bbr?1:0],
   ['NFQUEUE '+(h.nfqueue?'پشتیبانی می‌شود':'نامشخص'),h.nfqueue?1:0],
   ['پورت 80: '+(h.port80_ok?'آماده SSL':'اشغال'),h.port80_ok?1:0],
-  ['پورت آزاد پیشنهادی: :'+h.best_port,1]
+  ['پورت آزاد: :'+h.best_port,1]
  ].map(([x,g])=>`<span class="chip${g?' hl':''}"><bdi>${esc(x)}</bdi></span>`).join('');
  $('smKPort').textContent=':'+h.best_port;
  syncSmartRole(segVal('smRole')||'iran');
@@ -6128,7 +6343,7 @@ async function runSmartAnalyze(){
  const ir=$('smIrIp').value.trim(),kh=$('smKhIp').value.trim(),dom=$('smDom').value.trim();
  const peer=rl=='iran'?kh:ir;
  if(!peer){toast(rl=='iran'?'آی‌پی سرور خارج را وارد کنید':'آی‌پی سرور ایران را وارد کنید');$(rl=='iran'?'smKhIp':'smIrIp').focus();return}
- const btn=$('smRunBtn');btn.disabled=true;btn.textContent='⏳ در حال آنالیز زنده مسیر و سرور…';
+ const btn=$('smRunBtn');btn.disabled=true;btn.textContent='⏳ در حال آنالیز…';
  $('smOrb').className='orb idle';
  try{
   const d=await post('api/smart/analyze',{role:rl,iran_ip:ir,kharej_ip:kh,category:cat,domain:dom});
@@ -6162,43 +6377,34 @@ function renderSmartResult(){
  $('smSelChip').textContent=b.title+' ('+b.score+'/100)';
  $('smName').value=d.suggested_name||('smart-'+b.id);
  $('smTport').value=b.tport||443;
- $('smModeHint').textContent='حالت سرعت پیشنهادی سیستم: '+(MODEN[b.mode]||b.mode)+(b.kind=='spoof'?' · '+b.rawcipher.toUpperCase()+'/'+b.rawauth.toUpperCase():'');
+ $('smModeHint').textContent=(MODEN[b.mode]||b.mode);
  const isIr=d.role=='iran';
  $('smDeployIran').hidden=!isIr;$('smDeployKharej').hidden=isIr;
  if(d.dpi_shield_rec){
   $('smAutoShield').checked=!!d.dpi_shield_rec.recommended;
-  $('smShieldHint').textContent=d.dpi_shield_rec.recommended?('پروفایل پیشنهادی: '+d.dpi_shield_rec.mode.toUpperCase()+' · '+d.dpi_shield_rec.sni+' · TTL='+d.dpi_shield_rec.ttl+' · BadSum'):'برای تانل FakeTCP نیازی به سپر NFQUEUE نیست (خاموش پیشنهادی).';
+  $('smShieldHint').textContent=d.dpi_shield_rec.recommended?('پروفایل پیشنهادی: '+d.dpi_shield_rec.mode.toUpperCase()+' · '+d.dpi_shield_rec.sni):'برای تانل FakeTCP نیازی به سپر NFQUEUE نیست.';
  }
- $('smDeploySummary').textContent=isIr?('ساخت خودکار «'+b.title+'» روی پورت '+b.tport+' با حالت سرعت '+b.mode.toUpperCase()):('اتصال این سرور خارج به '+d.iran_ip+' با حالت سرعت '+b.mode.toUpperCase());
+ $('smDeploySummary').textContent=isIr?('ساخت «'+b.title+'» روی پورت '+b.tport):('اتصال سرور خارج به '+d.iran_ip);
 }
-function pickSmartCand(id){
- if(!SM_DATA)return;
- const c=SM_DATA.candidates.find(x=>x.id==id);if(!c)return;
- SM_PICK=c;renderSmartResult();toast('روش «'+c.title+'» انتخاب شد');
-}
+function pickSmartCand(id){if(!SM_DATA)return;const c=SM_DATA.candidates.find(x=>x.id==id);if(!c)return;SM_PICK=c;renderSmartResult();toast('روش «'+c.title+'» انتخاب شد')}
 function deploySmart(){
  if(!SM_DATA||!SM_PICK){toast('ابتدا آنالیز هوشمند را اجرا کنید');return}
  const d=SM_DATA,b=SM_PICK;
  if(d.role=='iran'){
   const nm=$('smName').value.trim(),tp=$('smTport').value.trim(),pts=$('smPorts').value.replace(/\s+/g,''),udp=$('smUdp').checked?'y':'n';
   if(!nm||nm.length>24||NAMEBAD.test(nm)){toast('نام تانل را درست وارد کنید');$('smName').focus();return}
-  if(CFG&&CFG.tunnels.some(t=>t.name==nm)){toast('تانلی با این نام وجود دارد؛ نام دیگری بزنید');$('smName').focus();return}
+  if(CFG&&CFG.tunnels.some(t=>t.name==nm)){toast('تانلی با این نام وجود دارد');$('smName').focus();return}
   if(!/^\d{1,5}$/.test(tp)){toast('پورت تانل نامعتبر است');return}
-  if(!/^\d{1,5}(,\d{1,5})*$/.test(pts)){toast('پورت‌های سرویس (مثل 2022,2053) را وارد کنید');$('smPorts').focus();return}
-  if(b.needs_domain&&!b.ready){toast('برای Stealth Pro+ ابتدا دامنه متصل به IP سرور ایران را در مرحله ۱ وارد کنید یا روش دیگری را از جدول انتخاب کنید');return}
+  if(!/^\d{1,5}(,\d{1,5})*$/.test(pts)){toast('پورت‌های سرویس را وارد کنید');$('smPorts').focus();return}
+  if(b.needs_domain&&!b.ready){toast('ابتدا دامنه متصل به IP ایران را وارد کنید');return}
   SM_PENDING_SHIELD=null;
-  if(b.kind=='spoof'){
-   startJob('setup-spoof-iran',[b.rawmode,tp,pts,udp,b.mode,nm,b.rawcipher,b.rawauth,''],'تأیید ساخت هوشمند تانل اسپوف «'+nm+'» ('+b.rawmode.toUpperCase()+' · '+b.rawcipher.toUpperCase()+') روی پورت '+tp+'؟','new');
-  }else{
-   const sni=b.sni||'www.speedtest.net',cm=b.certmode||'self';
-   startJob('setup-iran',[b.transport,tp,sni,pts,udp,b.mode,nm,cm,''],'تأیید ساخت هوشمند تانل «'+nm+'» ('+b.transport.toUpperCase()+') روی پورت '+tp+'؟','new');
-  }
+  if(b.kind=='spoof')startJob('setup-spoof-iran',[b.rawmode,tp,pts,udp,b.mode,nm,b.rawcipher,b.rawauth,''],'تأیید ساخت هوشمند تانل اسپوف «'+nm+'»؟','new');
+  else startJob('setup-iran',[b.transport,tp,b.sni||'www.speedtest.net',pts,udp,b.mode,nm,b.certmode||'self',''],'تأیید ساخت هوشمند تانل «'+nm+'»؟','new');
  }else{
   const ip=d.iran_ip,code=$('smKhCode').value.replace(/\s+/g,''),nm=$('smKhName').value.trim();
-  if(!ip||code.length<20){toast('کد اتصال دریافتی از سرور ایران را وارد کنید');$('smKhCode').focus();return}
-  if(nm.length>24||NAMEBAD.test(nm)){toast('نام نامعتبر است');return}
+  if(!ip||code.length<20){toast('کد اتصال دریافتی از ایران را وارد کنید');$('smKhCode').focus();return}
   SM_PENDING_SHIELD=$('smAutoShield').checked&&d.dpi_shield_rec?d.dpi_shield_rec:null;
-  startJob('setup-kharej',[ip,code,b.mode,nm],'تأیید اتصال هوشمند این سرور خارج به سرور ایران ('+ip+')؟','new');
+  startJob('setup-kharej',[ip,code,b.mode,nm],'تأیید اتصال هوشمند به ایران ('+ip+')؟','new');
  }
 }
 function smJobClose(){JOBCLOSED=JOBLAST;$('smJobCard').hidden=true;$('jobCard').hidden=true;$('spJobCard').hidden=true}
@@ -6208,66 +6414,37 @@ function smOpenCreated(){
  else location.hash='#tunnel';
 }
 
-/* ---------- expandable field guides (downward arrow) ---------- */
+/* ---------- expandable field guides ---------- */
 const HLP={
- swName:'<p><b>چیکار می‌کنه:</b> یک اسم دلخواه برای شناسایی این تانل اسپوف در داشبورد، لاگ‌ها و آمار مصرف.</p><p><b>چی وارد کنید:</b> هر نام ساده انگلیسی یا فارسی تا ۲۴ حرف (مثل <code>spoof-de1</code> یا <code>آلمان-اسپوف</code>) بدون علامت‌های خاص مثل <code>$</code> یا <code>/</code>.</p>',
- swRaw:'<p><b>چیکار می‌کنه:</b> تعیین می‌کند بسته‌های تانل در لایه شبکه به چه شکلی جعل (Spoof) شوند تا از فایروال و محدودیت UDP عبور کنند.</p><p><b>تفاوت گزینه‌ها:</b> <code>FakeTCP</code> ترافیک را با هدر و هندشیک جعلی TCP می‌فرستد (پایدارترین و سریع‌ترین)؛ <code>ICMP</code> بسته‌ها را داخل پکت پینگ مخفی می‌کند (برای زمانی که TCP هم شدیداً تراتل است)؛ <code>UDP Raw</code> برای خطوط آزاد UDP است.</p><p><b>پیشنهاد:</b> <code>FakeTCP</code>.</p>',
- swCiph:'<p><b>چیکار می‌کنه:</b> الگوریتم رمزنگاری بسته‌های بین سرور ایران و خارج در موتور <code>udp2raw</code>.</p><p><b>تفاوت گزینه‌ها:</b> <code>AES-128</code> امنیت کامل و سرعت عالی دارد؛ <code>XOR</code> مصرف CPU را به حداقل می‌رساند (مناسب سرورهای ۱ هسته‌ای)؛ <code>بدون رمز</code> فقط وقتی استفاده کنید که ترافیک داخلش (مثل Xray TLS) خودش رمزنگاری شده باشد.</p><p><b>پیشنهاد:</b> <code>AES-128</code>.</p>',
- swAuth:'<p><b>چیکار می‌کنه:</b> امضای امنیتی هر بسته برای جلوگیری از شناسایی توسط اسکنرهای فعال (Active Probing)؛ پکت‌های ناشناس بدون پاسخ دور انداخته می‌شوند.</p><p><b>پیشنهاد:</b> <code>MD5</code> بهترین تعادل بین سرعت و امنیت را دارد (یا <code>HMAC-SHA1</code> برای سخت‌گیری بیشتر).</p>',
- swTport:'<p><b>چیکار می‌کنه:</b> پورت ارتباطی بین سرور ایران و سرور خارج (کاربران به این پورت وصل <b>نمی‌شوند</b>).</p><p><b>چی وارد کنید:</b> یک پورت آزاد روی سرور ایران که برنامه دیگری (مثل Nginx یا Xray) آن را اشغال نکرده باشد. برای طبیعی بودن ترافیک FakeTCP، پورت‌های <code>443</code>، <code>8443</code> یا <code>2053</code> عالی هستند.</p><p><b>نکته:</b> مطمئن شوید این پورت در فایروال سرور ایران باز است.</p>',
- swPorts:'<p><b>چیکار می‌کنه:</b> پورت‌هایی که کاربران به IP سرور ایران وصل می‌شوند و ترافیکشان به همان پورت روی سرور خارج منتقل می‌شود.</p><p><b>از کجا بیارید:</b> وارد پنل <code>3x-ui / x-ui</code> روی <b>سرور خارج</b> شوید، به بخش <code>Inbounds</code> بروید و شماره ستون <code>Port</code> را دقیقاً اینجا بنویسید. اگر چند پورت دارید با کاما جدا کنید (مثل <code>2022,8443,2096</code>).</p>',
- swKey:'<p><b>چیکار می‌کنه:</b> رمز مشترک بین موتور <code>udp2raw</code> سرور ایران و خارج برای رمزنگاری و احراز هویت بسته‌ها.</p><p><b>چی وارد کنید:</b> بهتر است <b>خالی بگذارید</b> تا سیستم به‌صورت خودکار یک کلید تصادفی ۲۴ کاراکتری امن بسازد و داخل کد اتصال قرار دهد (در صورت نیاز می‌توانید کلید دلخواه ۶ تا ۳۲ حرفی بنویسید).</p>',
- swMode:'<p><b>چیکار می‌کنه:</b> تنظیمات کرنل لینوکس (BBR، بافرهای شبکه، اندازه استخر اتصال و صف کارت شبکه) را متناسب با قدرت سرور بهینه می‌کند.</p><p><b>پیشنهاد:</b> <code>Medium</code> برای سرورهای ۱ هسته/۵۱۲ مگ، <code>Turbo</code> برای اکثر سرورها، و <code>Advanced</code> برای سرورهای ۲ هسته به بالا و پرکاربر.</p>',
- swUdp:'<p><b>چیکار می‌کنه:</b> علاوه بر TCP، ترافیک UDP کاربران را هم روی پورت‌های سرویس به سرور خارج فوروارد می‌کند.</p><p><b>کی روشن کنید:</b> فقط اگر روی سرور خارج از پروتکل‌های UDP مثل <code>Hysteria2</code>، <code>TUIC</code> یا <code>WireGuard</code> استفاده می‌کنید. برای VLESS / VMess / Trojan معمولی خاموش بگذارید.</p>',
- skName:'<p><b>چیکار می‌کنه:</b> نام نمایشی تانل روی سرور خارج.</p><p><b>چی وارد کنید:</b> اگر خالی بگذارید، به‌صورت خودکار دقیقاً همان نامی که روی سرور ایران انتخاب کردید ثبت می‌شود.</p>',
- skIp:'<p><b>چیکار می‌کنه:</b> آدرس سرور ایران که تانل اسپوف باید به آن متصل شود.</p><p><b>از کجا بیارید:</b> IPv4 عمومی سرور ایران خود را (همان آی‌پی که از دیتاسنتر ایران تحویل گرفتید، مثلاً <code>94.183.x.x</code>) بدون پورت و بدون <code>http://</code> اینجا وارد کنید.</p>',
- skMode:'<p><b>چیکار می‌کنه:</b> پروفایل سرعت و تنظیمات کرنل سرور خارج را مشخص می‌کند.</p><p><b>پیشنهاد:</b> دقیقاً همان حالتی (<code>Turbo</code> یا <code>Advanced</code>) را انتخاب کنید که روی سرور ایران گذاشتید تا هر دو سمت هماهنگ باشند.</p>',
- skCode:'<p><b>چیکار می‌کنه:</b> تمام اطلاعات تانل (توکن، کلید Raw، نوع رمزنگاری، پورت تانل و لیست پورت‌های سرویس) به‌صورت کدگذاری‌شده داخل این متن است.</p><p><b>از کجا بیارید:</b> در پنل <b>سرور ایران</b> ← تب <code>تانل اسپوف</code> ← روی تانل ساخته‌شده کلیک کنید و از کادر «کد اتصال اسپوف» دکمه <b>کپی کد اسپوف</b> را بزنید و کامل اینجا پیست کنید.</p>',
- spCtrl:'<p><b>چیکار می‌کنه:</b> هر دو سرویس <code>FRP</code> و موتور <code>udp2raw</code> این تانل را هم‌زمان ری‌استارت، متوقف یا اجرا می‌کند.</p><p><b>کاربرد:</b> اگر اتصال موقتاً گیر کرد «ری‌استارت» بزنید؛ برای قطع موقت کاربران بدون حذف تنظیمات «توقف» را بزنید.</p>',
- spRn:'<p><b>چیکار می‌کنه:</b> فقط نام نمایشی این تانل را در پنل و ترمینال عوض می‌کند.</p><p><b>نکته:</b> باعث قطعی کاربران یا تغییر کد اتصال نمی‌شود.</p>',
- spMux:'<p><b>چیکار می‌کنه:</b> با روشن بودن <code>TCP Mux</code>، صدها اتصال کاربران داخل چند مسیر آماده مالتی‌پلکس می‌شوند و از خطای تایم‌اوت روی سرورهای شلوغ جلوگیری می‌شود.</p><p><b>نکته مهم:</b> این گزینه حتماً باید روی <b>هر دو سرور ایران و خارج یکسان</b> باشد؛ در غیر این صورت تانل وصل نمی‌شود.</p>',
- spPorts:'<p><b>چیکار می‌کنه:</b> اضافه یا حذف کردن پورت‌های اینباند Xray بدون نیاز به نصب مجدد تانل.</p><p><b>از کجا بیارید:</b> شماره پورت اینباند جدید را از پنل <code>3x-ui</code> سرور خارج بردارید و <b>هم روی سرور ایران و هم روی سرور خارج</b> اضافه کنید.</p>',
- spEditRaw:'<p><b>چیکار می‌کنه:</b> اجازه می‌دهد نوع جعل پکت (<code>FakeTCP / ICMP / UDP</code>)، رمزنگاری یا احراز هویت را بدون پاک کردن تانل عوض کنید یا با <code>Rekey</code> کلید امنیتی را عوض نمایید.</p><p><b>نکته مهم:</b> بعد از اعمال تغییر روی سرور ایران، <b>کد اتصال اسپوف</b> پایین صفحه خودکار آپدیت می‌شود؛ آن را کپی کرده و روی سرور خارج در بخش «اتصال مجدد» وارد کنید.</p>',
- spIplock:'<p><b>چیکار می‌کنه:</b> دسترسی به پورت تانل اسپوف را در پایین‌ترین لایه کرنل لینوکس (<code>iptables raw PREROUTING</code>) فقط به IP سرور(های) خارج شما محدود می‌کند.</p><p><b>چرا مهمه:</b> اگر کسی روی پورت تانل شما اتک DDoS یا اسکن Active Probing بزند، بسته‌ها قبل از رسیدن به <code>udp2raw</code> و جدول <code>conntrack</code> در کرنل نابود می‌شوند و CPU و رم سرور بالا نمی‌رود.</p><p><b>چطور فعال کنید:</b> بعد از وصل شدن سرور خارج، دکمه <b>قفل روی خارج متصل</b> را بزنید یا IP سرور خارج را دستی وارد کنید.</p>',
- spCode:'<p><b>چیکار می‌کنه:</b> کلید اصلی اتصال سرور(های) خارج به این تانل اسپوف است.</p><p><b>کجا استفاده کنید:</b> این کد را کپی کنید و در پنل یا ترمینال <b>سرور خارج</b> (بخش تانل اسپوف ← سرور خارج) وارد نمایید. می‌توانید همین کد را روی چند سرور خارج بزنید تا ضد اکسس (Failover) فعال شود.</p>',
- spRc:'<p><b>چیکار می‌کنه:</b> اگر روی سرور ایران کلید امنیتی، حالت Raw یا IP سرور ایران تغییر کرده، بدون حذف تانل می‌توانید سرور خارج را دوباره متصل کنید.</p><p><b>از کجا بیارید:</b> IP جدید سرور ایران و «کد اتصال اسپوف» را از پنل سرور ایران کپی و اینجا پیست کنید.</p>',
- shMode:'<p><b>چیکار می‌کنه:</b> روی ۵ بسته اول هر اتصال خروجی تانل‌های <code>WSS / TLS / Stealth</code> عمل کرده و سیستم DPI را فریب می‌دهد (روی سرعت دانلود هیچ تأثیری ندارد).</p><p><b>تفاوت گزینه‌ها:</b> <code>ترکیبی</code> هم بسته جعلی با SNI سفید می‌فرستد و هم بسته واقعی را وسط دامنه دو تکه می‌کند (قوی‌ترین)؛ <code>Fake TTL</code> فقط بسته جعلی می‌فرستد؛ <code>Fragment</code> فقط بسته واقعی را دو تکه می‌کند.</p><p><b>کجا فعال شود:</b> بهترین اثر روی <b>سرور خارج</b> است.</p>',
- shSni:'<p><b>چیکار می‌کنه:</b> نام دامنه‌ای که داخل بسته جعلی قرار می‌گیرد تا تجهیزات DPI تصور کنند اتصال به سمت یک سایت مجاز و داخلی است.</p><p><b>چی وارد کنید:</b> یک دامنه معتبر داخلی یا سفید مثل <code>www.aparat.com</code>، <code>shaparak.ir</code>، <code>www.digikala.com</code> یا <code>varzesh3.com</code> (فقط نام دامنه، بدون <code>https://</code>).</p>',
- shTtl:'<p><b>چیکار می‌کنه:</b> <code>TTL</code> تعیین می‌کند بسته جعلی بعد از چند روتر در شبکه حذف شود تا DPI آن را ببیند ولی به سرور مقصد نرسد. گزینه <code>BadSum</code> چک‌سام TCP بسته جعلی را خراب می‌کند تا حتی اگر به مقصد رسید توسط سیستم‌عامل مقصد نادیده گرفته شود.</p><p><b>پیشنهاد:</b> <code>TTL=4</code> (یا <code>3</code> روی مخابرات) همراه با <code>BadSum</code> روشن.</p>',
- shPorts:'<p><b>چیکار می‌کنه:</b> مشخص می‌کند سپر ضد DPI روی کدام پورت‌های خروجی اعمال شود.</p><p><b>چی وارد کنید:</b> عبارت <code>auto</code> بگذارید تا به‌صورت خودکار پورت همه تانل‌های WSS / TLS / Stealth این سرور را پوشش دهد؛ یا اگر می‌خواهید روی پورت خاصی (مثلاً <code>443,8443</code>) تست کنید، شماره‌ها را با کاما بنویسید.</p>',
- shAct:'<p><b>چیکار می‌کنه:</b> سرویس <code>overtun-spoof</code> و قوانین کرنل <code>iptables NFQUEUE</code> را فعال یا غیرفعال می‌کند.</p><p><b>نشانه کارکرد صحیح:</b> عدد <code>Mark 0x40000000</code> نشان‌دهنده تعداد واقعی بسته‌های جعلی و تکه‌تکه‌شده‌ای است که کرنل تزریق کرده است. برای اطمینان قطعی، از تب «تست و عیب‌یابی زنده» دکمه تست تزریق را بزنید.</p>',
- wName:'<p><b>چیکار می‌کنه:</b> یک نام دلخواه برای تشخیص این تانل بین تانل‌های سرور.</p><p><b>چی وارد کنید:</b> مثلاً نام لوکیشن سرور خارج یا نام مشتری (مثل <code>germany1</code> یا <code>آلمان</code>) حداکثر ۲۴ کاراکتر.</p>',
- wMethod:'<p><b>چیکار می‌کنه:</b> پروتکل انتقال ترافیک بین سرور ایران و خارج را مشخص می‌کند.</p><p><b>راهنمای انتخاب:</b> <code>WSS</code> (پیشنهادی) شبیه ترافیک وب است و روی اکثر شبکه‌ها عالی کار می‌کند؛ <code>Stealth Pro+</code> تانل را پشت وب‌سایت واقعی Nginx و گواهی Let\'s Encrypt مخفی می‌کند (ضد Active Probing کامل، نیازمند دامنه)؛ <code>TLS</code> سریع‌ترین روش مستقیم؛ <code>QUIC/KCP</code> مبتنی بر UDP برای خطوط پرنوسان.</p>',
- wMode:'<p><b>چیکار می‌کنه:</b> پروفایل کرنل لینوکس (BBR، بافرها و استخر اتصال) را برای کل این سرور تنظیم می‌کند.</p><p><b>پیشنهاد:</b> <code>Turbo</code> برای اغلب سرورها؛ <code>Advanced</code> برای سرورهای قوی (۲ هسته به بالا)؛ <code>Medium</code> برای سرورهای خیلی ضعیف.</p>',
- wTport:'<p><b>چیکار می‌کنه:</b> پورت اصلی ارتباط بین سرور ایران و خارج (این پورت کانفیگ کاربران نیست).</p><p><b>چی وارد کنید:</b> پورت <code>443</code> طبیعی‌ترین انتخاب است. اگر روی همین سرور تانل دیگری روی ۴۴۳ دارید (به‌جز Stealth با دامنه‌های متفاوت)، یک پورت آزاد مثل <code>8443</code> یا <code>2053</code> بزنید.</p>',
- wPorts:'<p><b>چیکار می‌کنه:</b> پورت‌هایی که کاربران به سرور ایران متصل می‌شوند و به سرور خارج فوروارد می‌شوند.</p><p><b>از کجا بیارید:</b> وارد پنل <code>3x-ui / x-ui</code> سرور خارج شوید ← منوی <code>Inbounds</code> ← شماره ستون <code>Port</code> را دقیقاً اینجا بنویسید (چند پورت را با کاما جدا کنید، مثل <code>2022,2053</code>).</p>',
- wSni:'<p><b>چیکار می‌کنه:</b> دامنه گواهی SSL و هدر TLS تانل شماست.</p><p><b>از کجا بیارید:</b> اگر گواهی <code>Let\'s Encrypt</code> یا حالت <code>Stealth Pro+</code> انتخاب کرده‌اید، در پنل DNS دامنه خود (مثل کلودفلر با ابر خاموش / DNS Only) یک رکورد <code>A</code> به IP همین سرور ایران بسازید و نام آن ساب‌دامین (مثلاً <code>cdn.example.com</code>) را وارد کنید. در حالت خودامضا یک دامنه مثل <code>www.speedtest.net</code> کافیست.</p>',
- wCert:'<p><b>چیکار می‌کنه:</b> نوع گواهی SSL برای رمزنگاری تانل را تعیین می‌کند.</p><p><b>پیشنهاد:</b> <code>Let\'s Encrypt (معتبر)</code> گواهی واقعی و رایگان می‌گیرد و حساسیت DPI را به‌شدت کم می‌کند (نیازمند دامنه متصل به IP ایران و باز بودن پورت ۸۰). اگر دامنه ندارید <code>خودامضا</code> را بزنید.</p>',
- wDecoy:'<p><b>چیکار می‌کنه:</b> فقط در حالت <code>Stealth Pro+</code> کاربرد دارد؛ اگر سیستم فیلترینگ یا مرورگر آدرس دامنه شما را روی پورت ۴۴۳ باز کند، این وب‌سایت نمایش داده می‌شود.</p><p><b>چی وارد کنید:</b> خالی بگذارید تا یک سایت شرکتی چندصفحه‌ای آماده روی سرور ساخته شود، یا آدرس کامل یک سایت (مثل <code>https://example.com</code>) برای Reverse Proxy وارد کنید.</p>',
- wUdp:'<p><b>چیکار می‌کنه:</b> فوروارد ترافیک UDP روی پورت‌های سرویس را فعال می‌کند.</p><p><b>کی روشن کنید:</b> فقط اگر روی سرور خارج کانفیگ‌های مبتنی بر UDP مثل <code>Hysteria2</code>، <code>TUIC</code> یا <code>WireGuard</code> دارید.</p>',
- kName:'<p><b>چیکار می‌کنه:</b> نام نمایشی این تانل روی سرور خارج.</p><p><b>چی وارد کنید:</b> خالی بگذارید تا همان نام سرور ایران به‌طور خودکار ثبت شود.</p>',
- kIp:'<p><b>چیکار می‌کنه:</b> آدرس سرور ایران که این سرور خارج باید به آن وصل شود.</p><p><b>از کجا بیارید:</b> IPv4 عمومی سرور ایران خود را (مثلاً <code>94.183.x.x</code>) بدون پورت اینجا بنویسید.</p>',
- kMode:'<p><b>چیکار می‌کنه:</b> تنظیمات کرنل و ظرفیت اتصال سرور خارج را مشخص می‌کند.</p><p><b>پیشنهاد:</b> هم‌سطح با حالت سرعت سرور ایران (<code>Turbo</code> یا <code>Advanced</code>) انتخاب کنید.</p>',
- kCode:'<p><b>چیکار می‌کنه:</b> کلید رمزنگاری‌شده حاوی توکن، پورت‌ها و تنظیمات اتصال به سرور ایران است.</p><p><b>از کجا بیارید:</b> از پنل <b>سرور ایران</b> (صفحه تانل ← دکمه «کپی کد») یا در ترمینال ایران با دستور <code>over-tun code</code> بردارید و تمام متن را کامل اینجا پیست کنید.</p>',
- tCtrl:'<p><b>چیکار می‌کنه:</b> ری‌استارت، توقف موقت یا شروع مجدد سرویس این تانل بدون تغییر تنظیمات.</p>',
- tRn:'<p><b>چیکار می‌کنه:</b> تغییر نام نمایشی تانل در لیست‌ها و نمودارها بدون قطع شدن اتصال کاربران.</p>',
- tMode:'<p><b>چیکار می‌کنه:</b> تغییر آنی تنظیمات کرنل و اندازه استخر اتصال برای همه تانل‌های این سرور.</p><p><b>نکته:</b> بعد از تغییر، روی سرور مقابل هم همین حالت را انتخاب کنید.</p>',
- tMux:'<p><b>چیکار می‌کنه:</b> روشن بودن <code>TCP Mux</code> اتصال‌های کاربران را در چند سوکت آماده تجمیع می‌کند و روی سرورهای پرکاربر مانع ارور تایم‌اوت می‌شود. خاموش کردن آن برای هر جریان سوکت موازی باز می‌کند.</p><p><b>نکته مهم:</b> حتماً روی <b>هر دو سرور ایران و خارج یکسان</b> تنظیم شود.</p>',
- tPorts:'<p><b>چیکار می‌کنه:</b> مدیریت پورت‌های فورواردشده به Xray/3x-ui بدون ساخت مجدد تانل.</p><p><b>از کجا بیارید:</b> شماره پورت را از بخش <code>Inbounds</code> پنل x-ui سرور خارج بردارید و در <b>هر دو سرور ایران و خارج</b> اضافه کنید.</p>',
- tMethod:'<p><b>چیکار می‌کنه:</b> جابه‌جایی سریع بین <code>TLS</code> (کمترین تأخیر) و <code>WSS</code> (شبیه HTTPS) بدون نیاز به تغییر روی سرور ایران.</p><p><b>نکته:</b> اگر روی یکی اختلال بود، با یک کلیک روی دیگری بروید.</p>',
- tRc:'<p><b>چیکار می‌کنه:</b> اتصال مجدد همین تانل خارج به IP جدید یا کد اتصال جدید سرور ایران بدون نیاز به حذف و نصب مجدد.</p><p><b>از کجا بیارید:</b> کد اتصال را از پنل سرور ایران کپی کنید و اینجا قرار دهید.</p>',
- tCode:'<p><b>چیکار می‌کنه:</b> کد اتصال اختصاصی این تانل برای وصل کردن یک یا چند سرور خارج به ایران.</p><p><b>ضد اکسس:</b> همین کد را روی ۲ یا چند سرور خارج بزنید تا در صورت فیلتر یا قطعی یکی، بقیه خودکار سرویس دهند. با دکمه «تست امنیت» مقاومت واقعی سرور برابر پروب را بررسی کنید.</p>',
- tIplock:'<p><b>چیکار می‌کنه:</b> دسترسی به مسیر مخفی تانل Stealth را در سطح Nginx فقط برای IP سرور(های) خارج شما باز می‌گذارد و به هر درخواست دیگر خطای عادی <code>404</code> می‌دهد.</p><p><b>چطور استفاده کنید:</b> بعد از وصل شدن سرور خارج، دکمه <b>قفل روی خارج‌های متصل</b> را بزنید (یا IP سرورهای خارج را با کاما دستی وارد کنید).</p>',
- fkMult:'<p><b>چیکار می‌کنه:</b> عدد سرعت لحظه‌ای دریافت/ارسال روی گیج‌ها و نمودار داشبورد را در این ضریب ضرب می‌کند (فقط جنبه نمایشی دارد).</p><p><b>چی وارد کنید:</b> عددی بین <code>1</code> تا <code>20</code> (مثلاً <code>2.5</code> سرعت واقعی را ۲.۵ برابر نشان می‌دهد).</p>',
- fkFloor:'<p><b>چیکار می‌کنه:</b> یک حداقل سرعت پایه (بر حسب مگابیت بر ثانیه) با نوسان طبیعی سینوسی روی داشبورد نمایش می‌دهد؛ حتی زمانی که ترافیک کم است.</p><p><b>چی وارد کنید:</b> <code>0</code> برای غیرفعال کردن پایه ثابت، یا عددی مثل <code>250</code> برای نمایش نوسان طبیعی اطراف 250Mbps.</p>',
- fkPing:'<p><b>چیکار می‌کنه:</b> عدد پینگ نمایش‌داده‌شده در داشبورد و نمودار پینگ را در این ضریب ضرب می‌کند (با نوسان طبیعی و حداقل 8ms).</p><p><b>چی وارد کنید:</b> <code>1</code> = پینگ واقعی؛ مثلاً <code>0.5</code> پینگ ۸۰ms را حدود ۴۰ms نمایش می‌دهد.</p>'
+ wName:'<p><b>کاربرد:</b> نام دلخواه برای شناسایی تانل در نقشه توپولوژی و لیست‌ها.</p>',
+ wMethod:'<p><b>انتخاب روش:</b> <code>WSS</code> (پیشنهادی) سازگار و سریع؛ <code>Stealth Pro+</code> ضد پروب کامل با دامنه؛ <code>TLS</code> کمترین تأخیر.</p>',
+ wMode:'<p><b>حالت سرعت:</b> <code>Advanced</code> برای حداکثر سرعت و بافر کامل پیشنهاد می‌شود.</p>',
+ wTport:'<p><b>پورت تانل:</b> پورت ارتباطی بین سرور ایران و خارج (مثل <code>443</code> یا <code>8443</code>).</p>',
+ wPorts:'<p><b>پورت‌های سرویس:</b> شماره پورت اینباندهای Xray/3x-ui سرور خارج با کاما (مثل <code>2022,2053</code>).</p>',
+ wSni:'<p><b>دامنه / SNI:</b> دامنه متصل به IP ایران برای گواهی Let\'s Encrypt.</p>',
+ wCert:'<p><b>گواهی SSL:</b> <code>Let\'s Encrypt</code> معتبر است و حساسیت DPI را کاهش می‌دهد.</p>',
+ wDecoy:'<p><b>سایت پوششی:</b> در حالت Stealth روی پورت ۴۴۳ نمایش داده می‌شود.</p>',
+ wUdp:'<p><b>فوروارد UDP:</b> فقط برای پروتکل‌های UDP مثل Hysteria2 و WireGuard.</p>',
+ kName:'<p><b>نام تانل:</b> خالی بگذارید تا همان نام سرور ایران ثبت شود.</p>',
+ kIp:'<p><b>IP ایران:</b> آی‌پی عمومی سرور ایران (مثل <code>94.183.x.x</code>).</p>',
+ kMode:'<p><b>حالت سرعت:</b> هم‌سطح با سرور ایران (<code>Advanced</code>) انتخاب کنید.</p>',
+ kCode:'<p><b>کد اتصال:</b> کد کپی‌شده از پنل سرور ایران را کامل اینجا پیست کنید.</p>',
+ tCtrl:'<p><b>کنترل:</b> ری‌استارت، توقف موقت یا شروع مجدد سرویس تانل.</p>',
+ tRn:'<p><b>تغییر نام:</b> بدون قطع شدن کاربران، نام نمایشی تانل تغییر می‌کند.</p>',
+ tMode:'<p><b>حالت سرعت:</b> تنظیم پروفایل کرنل و استخر اتصال برای کل سرور.</p>',
+ tMux:'<p><b>TCP Mux:</b> حتماً روی <b>هر دو سرور ایران و خارج یکسان</b> باشد.</p>',
+ tPorts:'<p><b>پورت‌ها:</b> پورت‌های اینباند Xray را روی هر دو سرور اضافه یا حذف کنید.</p>',
+ tMethod:'<p><b>روش تانل:</b> جابه‌جایی سریع بین TLS و WSS روی سرور خارج.</p>',
+ tRc:'<p><b>اتصال مجدد:</b> اتصال تانل خارج با کد جدید سرور ایران.</p>',
+ tCode:'<p><b>کد اتصال:</b> برای وصل کردن سرور(های) خارج؛ روی چند سرور خارج برای Failover قابل استفاده است.</p>',
+ tIplock:'<p><b>قفل IP:</b> مسدود کردن تمام IPهای غیرمجاز در سطح کرنل / Nginx.</p>'
 };
 function initHelp(){
- const ic='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
+ const ic='<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>';
  document.querySelectorAll('.mbox[data-h]').forEach(b=>{
   const h=HLP[b.dataset.h];if(!h||b.querySelector('.hlp'))return;
   const d=document.createElement('details');d.className='hlp';
-  d.innerHTML='<summary><span>راهنما و توضیحات</span>'+ic+'</summary><div class="hlpb">'+h+'</div>';
+  d.innerHTML='<summary><span>راهنمای سریع</span>'+ic+'</summary><div class="hlpb">'+h+'</div>';
   b.appendChild(d);
  });
 }
