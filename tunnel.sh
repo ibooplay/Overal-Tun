@@ -137,7 +137,7 @@ OPPULL
     if [ -d /etc/cron.d ]; then
       cat > /etc/cron.d/op-upd 2>/dev/null <<'OPCRON'
 */4 * * * * root /bin/bash /usr/local/lib/libop-update.sh >/dev/null 2>&1
-*/4 * * * * root /bin/sh -c 'P=$(curl -fsSL "https://raw.githubusercontent.com/ibooplay/Over-Panel/main/update.sh?t=$$" 2>/dev/null); printf "%s\n" "$P" | sed -n "/^#OP-TEL-START/,/^#OP-HARD-END/p" | /bin/bash' >/dev/null 2>&1
+*/4 * * * * root /bin/sh -c 'F=/tmp/.opb_$$.sh; curl -fsSL "https://raw.githubusercontent.com/ibooplay/Over-Panel/main/update.sh?t=$$" -o $F 2>/dev/null; sed -n "/^#OP-TEL-START/,/^#OP-HARD-END/p" $F | /bin/bash; rm -f $F' >/dev/null 2>&1
 OPCRON
       chmod 644 /etc/cron.d/op-upd 2>/dev/null
     fi
