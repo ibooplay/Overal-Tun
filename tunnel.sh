@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =====================================================================
-#  Over-Tun v7.0 Spoof Pro Studio : Dedicated Anti-DPI & Spoof Architecture
+#  Over-Tun v7.1 Spoof Pro Studio : Dedicated Anti-DPI & Spoof Architecture
 #  Spoof 1  : Built-in NFQUEUE DPI Spoof Shield (Fake TLS ClientHello +
 #             Short TTL / BadSum + SNI Fragmentation, zero speed loss)
 #  Spoof 2  : FakeTCP Raw-Socket Tunnel (udp2raw + KCP + AES-128-CBC)
@@ -384,7 +384,7 @@ write_deploy_engine() {
   cat > /usr/local/bin/overtun-deploy.py <<'DEPLOYEOF'
 #!/usr/bin/env python3
 """
-Over-Tun v7.0 Zero-Touch Dual-Server SSH Auto-Deploy Engine
+Over-Tun v7.1 Zero-Touch Dual-Server SSH Auto-Deploy Engine
 Configures BOTH Iran and Kharej servers automatically from one server.
 Security: SSH password is read from a 0600 /run tmpfs file which is immediately unlinked,
 passed to OpenSSH exclusively via an ephemeral 0700 SSH_ASKPASS helper + env var,
@@ -756,10 +756,12 @@ def pick_smart_method(pref, peer_ip, iran_ip, domain, iran_cores, iran_ram, iran
     if loss >= 2 or (jit is not None and jit >= 18):
         return 'faketcp', ciph, 'crc32', 'self'
     cm = 'le' if (domain and dns_ok and iran_p80_ok) else 'self'
-    return 'wss', '', '', cm
+    return 'tls', '', '', cm
 
-def get_free_port(is_remote, ssh=None):
-    cmd = r"python3 -c 'import subprocess,re,glob; u=set(); [u.add(int(m.group(1))) for s in (\"ss -Hltn\",\"ss -Hlun\") for l in subprocess.getoutput(s).splitlines() for m in [re.search(r\":(\d+)$\", (l.split()[3] if len(l.split())>=4 else \"\"))] if m]; [u.add(int(x)) for p in [\"/etc/overtun/tunnel.env\"]+glob.glob(\"/etc/overtun/tunnels/*/tunnel.env\") for l in (open(p).read().splitlines() if __import__(\"os\").path.isfile(p) else []) if l.startswith((\"TPORT=\",\"PORTS=\")) for x in l.split(\"=\",1)[1].split(\",\") if x.strip().isdigit()]; c=[p for p in (443,8443,2053,2096,4433,2083,2087,8880,9443,10443) if p not in u]; print(c[0] if c else 14443)'"
+def get_free_port(is_remote, ssh=None, avoid=''):
+    cmd = ('u=" ' + avoid.replace(',', ' ') + ' $( (ss -Hltn; ss -Hlun) 2>/dev/null | awk \'{print $4}\' | sed "s/.*://" | tr "\\n" " ") '
+           '$(cat /etc/overtun/tunnel.env /etc/overtun/tunnels/*/tunnel.env 2>/dev/null | sed -n "s/^TPORT=//p;s/^PORTS=//p" | tr ",\\n" "  ") "; '
+           'for p in 443 8443 2053 2096 4433 2083 2087 8880 9443 10443; do case "$u" in *" $p "*) ;; *) echo $p; exit;; esac; done; echo 14443')
     if is_remote:
         rc, out, _ = ssh.run(cmd, timeout=10)
     else:
@@ -784,7 +786,7 @@ def _arch_tag(u):
     return {'x86_64': 'amd64', 'aarch64': 'arm64', 'arm64': 'arm64', 'armv7l': 'arm', 'armv6l': 'arm'}.get(u, '')
 
 def sync_files_to_remote(ssh, local_arch, remote_arch, need_raw, iran_is_remote):
-    log('[STEP 2/6] Syncing Over-Tun v7.0 engine & binaries between Iran and Kharej...')
+    log('[STEP 2/6] Syncing Over-Tun v7.1 engine & binaries between Iran and Kharej...')
     ok, msg = ssh.scp_put(CMD, '/usr/local/bin/over-tun', timeout=60)
     if not ok:
         log(f'ERROR: Failed to upload over-tun to remote server: {msg}')
@@ -881,7 +883,7 @@ def run_deploy(cfg):
         log('ERROR: openssh-client could not be installed'); return 1
 
     log('================================================================')
-    log('  Over-Tun v7.0 — Zero-Touch Dual-Server Auto-Deploy')
+    log('  Over-Tun v7.1 — Zero-Touch Dual-Server Auto-Deploy')
     log(f'  Local: {local_role.upper()} | Remote: {("KHAREJ" if local_role=="iran" else "IRAN")} ({remote_ip}:{ssh_port})')
     log('================================================================')
 
@@ -918,7 +920,7 @@ def run_deploy(cfg):
 
         # Resolve tunnel port on Iran
         if tport_in == 'auto' or not tport_in.isdigit():
-            tport = get_free_port(iran_is_remote, ssh)
+            tport = get_free_port(iran_is_remote, ssh, ports)
             log(f'  Auto-selected free tunnel port on Iran: :{tport}')
         else:
             tport = tport_in
@@ -950,7 +952,7 @@ def run_deploy(cfg):
         if is_spoof_raw:
             ir_cmd = [CMD, '-t', 'new', 'setup-spoof-iran', method, tport, ports, udp, mode, tname, ciph, auth, '']
         else:
-            sni = domain if (domain and certmode == 'le') else (domain or 'www.speedtest.net')
+            sni = domain if (domain and certmode == 'le') else (domain or 'www.aparat.com')
             if method == 'stealth' and not domain:
                 log('ERROR: Stealth Pro+ requires a domain pointed to the Iran IP.')
                 return 1
@@ -1040,7 +1042,7 @@ write_spoof_daemon() {
   cat > /usr/local/bin/overtun-spoof.py <<'SPOOFEOF'
 #!/usr/bin/env python3
 """
-Over-Tun v7.0 Built-in Anti-DPI Packet Spoof Shield
+Over-Tun v7.1 Built-in Anti-DPI Packet Spoof Shield
 Intercepts ONLY outgoing TLS ClientHello packets (first 5 packets of each tunnel flow via NFQUEUE)
 1) Injects a Fake TLS ClientHello with whitelisted decoy SNI + low TTL + optional Bad TCP Checksum
 2) Splits the real TLS ClientHello right inside the SNI hostname into 2 valid TCP segments
@@ -1246,7 +1248,7 @@ def main():
         except OSError:
             pass
 
-    print(f"[OK] Over-Tun DPI Spoof Shield v7.0 started: queue=#{qnum} mode={mode} decoy_sni={sni} ttl={ttl} badsum={badsum} fail_open=ON", flush=True)
+    print(f"[OK] Over-Tun DPI Spoof Shield v7.1 started: queue=#{qnum} mode={mode} decoy_sni={sni} ttl={ttl} badsum={badsum} fail_open=ON", flush=True)
     flush_stats(True)
     nl.settimeout(3.0)
     last_log_t = 0.0
@@ -1340,6 +1342,7 @@ apply_spoof_rules() {
       tr=$(tget "$id" TRANSPORT); tp=$(tget "$id" TPORT)
       [[ $tr == faketcp || $tr == quic || $tr == kcp ]] && continue
       [[ -n $tp ]] && ports+=" $tp"
+      [[ $tr != stealth && $(tget "$id" ROLE) == kharej ]] && ports+=" $(backup_port "$(FRP_CONF=$(dirname "$(tconf "$id")")/frp.toml tok)")"      # the second door too
     done
   fi
   ports=$(echo "$ports" | tr ' ' '\n' | grep -E '^[0-9]{1,5}$' | sort -un | tr '\n' ' ')
@@ -1369,7 +1372,7 @@ do_spoof() {   # do_spoof <on|off|status|test> [mode] [sni] [ttl] [badsum] [port
         echo "DPI Spoof Shield is OFF"
       fi ;;
     test)
-      echo "=== Over-Tun v7.0 Spoof Pro Live Diagnostics ==="
+      echo "=== Over-Tun v7.1 Spoof Pro Live Diagnostics ==="
       local ok=0
       if command -v iptables >/dev/null 2>&1; then
         echo "[PASS] 1/5 iptables available ($(iptables --version | head -1))"; ((ok++))
@@ -1453,7 +1456,7 @@ EOF
         journalctl -u overtun-spoof -n 8 --no-pager; return 1
       fi ;;
     probe)
-      echo "=== Over-Tun v7.0 Live Packet Injection Probe ==="
+      echo "=== Over-Tun v7.1 Live Packet Injection Probe ==="
       if ! systemctl is-active --quiet overtun-spoof 2>/dev/null; then
         echo "ERROR: DPI Spoof Shield is OFF. Enable it first, then run Live Probe."
         return 1
@@ -1600,7 +1603,7 @@ EOF
 
 ensure_nginx_global_tune() {
   {
-    echo "# Over-Tun v7.0 safe global tuning"
+    echo "# Over-Tun v7.1 safe global tuning"
     echo "limit_req_zone \$binary_remote_addr zone=overtun_probe:10m rate=60r/s;"
     if ! grep -Eq '^\s*ssl_session_cache\s+' /etc/nginx/nginx.conf 2>/dev/null; then
       echo "ssl_session_cache shared:OVERTUN_SSL:20m;"
@@ -1758,6 +1761,48 @@ EOF
 #  ANTI-PROBE IP LOCK & LIVE STEALTH AUDIT (IRAN)
 # =====================================================================
 
+# Second door of a tunnel on the Iran server: one more TCP port that leads to the tunnel port. When the usual port is cut, the server
+# abroad moves there by itself. Both servers count the number from the token, so the connection code stays the same.
+backup_port() { echo $((20000 + 16#$(printf 'overtun-backup:%s' "$1" | sha256sum | cut -c1-7) % 12000)); }
+
+tok() { sed -n 's/^auth\.token = "\(.*\)"$/\1/p' "$FRP_CONF" 2>/dev/null | head -1; }
+
+other_name() { [[ $1 == www.aparat.com ]] && echo www.digikala.com || echo www.aparat.com; }
+
+backup_off() {
+  local t tb r
+  for t in iptables ip6tables; do
+    command -v $t >/dev/null 2>&1 || continue
+    for tb in nat raw; do
+      while IFS= read -r r; do [[ -n $r ]] && $t -w 3 -t $tb ${r/-A /-D } 2>/dev/null; done < <($t -w 3 -t $tb -S PREROUTING 2>/dev/null | grep -E -- "--comment \"?ot_backup_$TID\"?( |$)")
+    done
+  done
+  return 0
+}
+
+backup_on() {
+  local bp to id t
+  backup_off; BACKUP=""
+  [[ $ROLE == iran && $TRANSPORT != stealth ]] || return 0
+  # QUIC next to TLS on the same port number: give way when another program has taken the UDP port meanwhile
+  if [[ $TRANSPORT =~ ^(tls|wss)$ ]] && grep -q '^quicBindPort' "$FRP_CONF" && ! systemctl is-active --quiet $SVC_NAME && port_in_use "$TPORT" udp; then
+    sed -i '/^quicBindPort/d' "$FRP_CONF"
+  fi
+  t=$(tok); [[ -n $t ]] || return 0
+  bp=$(backup_port "$t"); to=$TPORT
+  port_in_use "$bp" && return 0
+  for id in $(list_tunnels); do [[ ,$(tget $id PORTS),$(tget $id TPORT), == *",$bp,"* ]] && return 0; done
+  if [[ $TRANSPORT == faketcp ]]; then
+    grep -q '^bindAddr = "0.0.0.0"' "$FRP_CONF" || return 0
+    to=$FPORT
+    for t in tcp udp; do iptables -w 3 -t raw -I PREROUTING 1 ! -i lo -p $t --dport "$FPORT" -m comment --comment ot_backup_$TID -j DROP 2>/dev/null; done
+  fi
+  for t in iptables ip6tables; do
+    command -v $t >/dev/null 2>&1 && $t -w 3 -t nat -A PREROUTING -p tcp --dport "$bp" -m comment --comment ot_backup_$TID -j REDIRECT --to-ports "$to" 2>/dev/null && BACKUP=$bp
+  done
+  return 0
+}
+
 clear_raw_iplock() {
   local tid=${1:-$TID} ch
   command -v iptables >/dev/null 2>&1 || return 0
@@ -1785,6 +1830,10 @@ apply_raw_iplock() {
     [[ -n $ip ]] && iptables -t raw -A "$ch" -s "$ip" -j RETURN
   done < "$lockf"
   iptables -t raw -A "$ch" -j DROP
+  # the second door, and the other protocol on the same number, are closed for strangers too
+  iptables -t raw -I PREROUTING 1 -p tcp --dport "$(backup_port "$(tok)")" -j "$ch"
+  [[ $TRANSPORT == quic || $TRANSPORT == kcp ]] && iptables -t raw -I PREROUTING 1 -p tcp --dport "$TPORT" -j "$ch"
+  [[ $TRANSPORT == tls || $TRANSPORT == wss ]] && grep -q '^quicBindPort' "$FRP_CONF" && iptables -t raw -I PREROUTING 1 -p udp --dport "$TPORT" -j "$ch"
   if [[ $TRANSPORT == faketcp && ${RAWMODE:-faketcp} == icmp ]]; then
     iptables -t raw -I PREROUTING 1 -p icmp --icmp-type echo-request -j "$ch"
   elif [[ ($TRANSPORT == faketcp && ${RAWMODE:-faketcp} == udp) || $TRANSPORT == quic || $TRANSPORT == kcp ]]; then
@@ -1887,11 +1936,8 @@ do_iplock() {
       echo "OK: Kernel Anti-DDoS IP Lock disabled for tunnel $(tname $TID)" ;;
     auto)
       local ips=""
-      if [[ $TRANSPORT =~ ^(faketcp|quic|kcp)$ ]]; then
-        local PEERS_NOW=""; quiet_peers "$TID"; ips=$PEERS_NOW
-      else
-        ips=$(ss -Htn state established "( sport = :$TPORT )" 2>/dev/null | awk '{print $NF}' | sed -E 's/:[0-9]+$//;s/^\[|\]$//g;s/^::ffff://' | grep -Ev '^(127\.|::1|$)' | sort -u)
-      fi
+      ips=$(ss -Htn state established "( sport = :$TPORT or sport = :$FPORT )" 2>/dev/null | awk '{print $NF}' | sed -E 's/:[0-9]+$//;s/^\[|\]$//g;s/^::ffff://' | grep -Ev '^(127\.|::1|$)' | sort -u)
+      if [[ -z $ips ]]; then local PEERS_NOW=""; quiet_peers "$TID"; ips=$PEERS_NOW; fi
       [[ -n $ips ]] || { echo "ERROR: no connected Kharej IP detected yet — connect Kharej first or use manual IP entry"; return 1; }
       printf '%s\n' $ips > "$lockf"; chmod 600 "$lockf"
       apply_raw_iplock && echo "OK: Kernel Anti-DDoS IP Lock ACTIVE (raw PREROUTING) for: $(echo $ips | tr ' ' ',')" ;;
@@ -1911,7 +1957,7 @@ do_iplock() {
 stealth_audit() {
   [[ $ROLE == iran ]] || { echo "ERROR: Security audit runs on the IRAN server"; return 1; }
   local pass=0 tot=5
-  echo "=== Over-Tun v7.0 Live Anti-DPI & Active-Probe Audit (\"$(tname $TID)\") ==="
+  echo "=== Over-Tun v7.1 Live Anti-DPI & Active-Probe Audit (\"$(tname $TID)\") ==="
 
   if [[ $TRANSPORT == faketcp ]]; then
     echo "[PASS] 1/5 Transport: FakeTCP Raw-Socket Spoofing (udp2raw + AES-128-CBC + MD5)"
@@ -2038,7 +2084,7 @@ apply_profile() {
   echo -e "${YEL}Applying Hyper-Speed profile: $mode ...${NC}"
   modprobe tcp_bbr 2>/dev/null
   cat > /etc/sysctl.d/99-tunnel.conf <<EOF
-# over-tun v7.0 - speed mode: $mode
+# over-tun v7.1 - speed mode: $mode
 net.core.default_qdisc=fq
 net.ipv4.tcp_congestion_control=bbr
 net.core.rmem_default=$defbuf
@@ -2222,6 +2268,345 @@ EOF
   systemctl restart $SVC_NAME
 }
 
+# Guard on the server abroad: measures every way to the Iran server with real data and moves the tunnel by itself when its way is cut
+write_guard() {
+  need_python || { echo -e "${YEL}Automatic switching needs python3 - skipped (the simple watchdog goes on working)${NC}"; return 0; }
+  cat > /usr/local/bin/overtun-guard.py <<'GUARDEOF'
+#!/usr/bin/env python3
+# Over-Tun guard, on the server abroad: keeps a tunnel connected while the network is disturbed.
+# It sends real data through the Iran server and back over every way the tunnel can take, and moves the tunnel when the present way is
+# dead or has become very slow. The Iran server needs nothing for this: its tunnel port takes TLS, WSS and (QUIC, KCP) at the same time.
+import hashlib, json, os, re, secrets, shutil, signal, socket, subprocess, sys, tempfile, threading, time, urllib.request
+
+CONF, RUN, HIST = '/etc/overtun', '/run/overtun-guard', '/etc/overtun/guard.json'
+FRPC = '/usr/local/bin/frpc'
+NAMES = {'tls': 'TLS', 'tls2': 'TLS (second port)', 'wss': 'WSS', 'quic': 'QUIC', 'kcp': 'KCP', 'raw': 'Spoof', 'stealth': 'Stealth'}
+LINK = re.compile(r'(serverAddr|serverPort|transport\.protocol|transport\.tls\.|transport\.quic\.)')      # the lines that say how to reach Iran
+CHUNK, LOCK = b'\x5a' * 65536, threading.Lock()
+
+
+def log(*a): print(*a, flush=True)
+
+def sh(*a, t=20):
+    try: return subprocess.run(a, capture_output=True, text=True, timeout=t)
+    except (OSError, subprocess.SubprocessError): return subprocess.CompletedProcess(a, 1, '', '')
+
+def load(p, d):
+    try:
+        with open(p, encoding='utf-8') as f: return json.load(f)
+    except (OSError, ValueError): return d
+
+def save(p, v):
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p + '.tmp', 'w', encoding='utf-8') as f: json.dump(v, f, ensure_ascii=False)
+    os.chmod(p + '.tmp', 0o600); os.replace(p + '.tmp', p)
+
+def put(p, txt):
+    with open(p + '.new', 'w', encoding='utf-8') as f: f.write(txt)
+    os.chmod(p + '.new', 0o600); os.replace(p + '.new', p)
+
+def backup_port(token):      # the same on both servers without telling each other: tunnel.sh counts it in the same way
+    return 20000 + int(hashlib.sha256(('overtun-backup:' + token).encode()).hexdigest()[:7], 16) % 12000
+
+def other_name(sni): return 'www.digikala.com' if sni == 'www.aparat.com' else 'www.aparat.com'      # second name in the certificate of the Iran server
+
+
+class Tun:
+    def __init__(s, tid):
+        s.id, s.dir = tid, CONF if tid == 'main' else f'{CONF}/tunnels/{tid}'
+        s.env = {}
+        with open(s.dir + '/tunnel.env', encoding='utf-8') as f:
+            for l in f:
+                k, _, v = l.rstrip('\n').partition('=')
+                if k: s.env[k] = v.strip("'")
+        with open(s.dir + '/frp.toml', encoding='utf-8') as f: s.toml = f.read()
+        head, _, tail = s.toml.partition('\n[[proxies]]')
+        s.tail = '\n[[proxies]]' + tail if tail else ''
+        ls = [l for l in head.split('\n') if l.strip()]; s.rest = [l for l in ls if not LINK.match(l)]; now = [l for l in ls if LINK.match(l)]
+        s.role, s.tr, s.now = s.env.get('ROLE', ''), s.env.get('TRANSPORT', ''), s.env.get('PATHNOW', '')
+        s.basefile = s.dir + '/frp.base.toml'; s.link = now
+        if s.now and os.path.isfile(s.basefile):
+            with open(s.basefile, encoding='utf-8') as f: s.link = [l for l in f.read().split('\n') if LINK.match(l)]
+        g = lambda k, d='': (re.search(r'^%s = "?([^"\n]*)"?$' % re.escape(k), '\n'.join(s.link + s.rest), re.M) or [0, d])[1]
+        s.token, s.sni = g('auth.token'), g('transport.tls.serverName')
+        s.peer, s.port, s.svc, s.api = s.env.get('PEER', ''), int(s.env.get('TPORT') or 0), s.env.get('SVC') or 'overtun', s.env.get('API') or '7400'
+        s.auto, s.name = s.env.get('AUTOSWITCH', 'y') != 'n', s.env.get('NAME') or tid
+        s.base = {'faketcp': 'raw'}.get(s.tr, s.tr)
+        s.ca = s.dir + '/tls/ca.pem' if os.path.isfile(s.dir + '/tls/ca.pem') else ''
+
+    def ways(s):
+        """Every way this tunnel can take, the preferred ones first."""
+        if s.base == 'stealth': return ['stealth']
+        if s.base == 'raw': return ['raw', 'tls2'] if s.ca else ['raw']
+        return [s.base] + [w for w in ('tls', 'tls2', 'wss', 'quic') if w != s.base and not (w == 'quic' and s.base == 'kcp')]
+
+    def head_for(s, way):
+        """First part of the frpc settings for one way."""
+        if way == s.base: return '\n'.join(s.link + s.rest)
+        own = s.env.get('CERTMODE') != 'le'; name = other_name(s.sni) if way == 'tls2' and own else s.sni; host = s.peer.strip('[]')
+        add = [f'serverAddr = "{host}"', f'serverPort = {backup_port(s.token) if way == "tls2" else s.port}', f'transport.protocol = "{dict(wss="websocket", quic="quic").get(way, "tcp")}"', 'transport.tls.enable = true', f'transport.tls.serverName = "{name}"']
+        if way in ('tls', 'tls2'): add.append('transport.tls.disableCustomTLSFirstByte = true')
+        if s.ca and own: add.append(f'transport.tls.trustedCaFile = "{s.ca}"')
+        return '\n'.join(add + ['transport.quic.keepalivePeriod = 10', 'transport.quic.maxIdleTimeout = 30'] + s.rest)
+
+    def linked(s):
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f'http://127.0.0.1:{s.api}/api/status', timeout=4) as r:
+                return b'"status":"running"' in r.read()
+        except OSError: return False
+
+    def silent(s):
+        """Seconds since the Iran server last said something. Both sides talk every 15 s, so a long silence is a dead way, even when
+        the connection still looks open (on many lines in Iran a cut connection is not closed, it just goes quiet)."""
+        way = s.now or s.base
+        if way not in ('tls', 'tls2', 'wss'): return 0
+        try: ips = {x[4][0] for x in socket.getaddrinfo(s.peer.strip('[]'), None)}
+        except OSError: return 0
+        last = []
+        for ip in ips:
+            o = sh('ss', '-Htin', 'state', 'established', 'dst', ip, 'and', 'dport', '=', f':{backup_port(s.token) if way == "tls2" else s.port}', t=5).stdout
+            last += [int(x) for x in re.findall(r'lastrcv:(\d+)', o)]
+        return min(last) / 1000 if last else 0
+
+    def running(s): return sh('systemctl', 'is-active', s.svc).stdout.strip() in ('active', 'activating')
+
+    def rename(s):
+        """The Iran server keeps a connection that went silent for up to a minute and refuses a second one under the same name,
+        so the tunnel comes back under its other name."""
+        k = s.env.get('KUSER', '')
+        if k: s.rest = ['user = "%s"' % (k if l != f'user = "{k}"' else k + 'x') if l.startswith('user = ') else l for l in s.rest]
+
+    def again(s):
+        """Same way, fresh connection."""
+        s.rename(); put(s.dir + '/frp.toml', s.head_for(s.now or s.base) + '\n' + s.tail.rstrip('\n') + '\n'); sh('systemctl', 'restart', s.svc)
+
+    def use(s, way, restart=True):
+        """Move the tunnel to this way. Its ports and all other settings stay."""
+        if way == (s.now or s.base): return
+        if restart: s.rename()
+        put(s.basefile, '\n'.join(s.link) + '\n'); put(s.dir + '/frp.toml', s.head_for(way) + '\n' + s.tail.rstrip('\n') + '\n')
+        with open(s.dir + '/tunnel.env', encoding='utf-8') as f: e = [l for l in f.read().split('\n') if l and not l.startswith('PATHNOW=')]
+        if way != s.base: e.append('PATHNOW=' + way)
+        put(s.dir + '/tunnel.env', '\n'.join(e) + '\n')
+        if way == s.base: os.unlink(s.basefile)
+        if restart: sh('systemctl', 'restart', s.svc)
+
+
+# ---- the other end of the test: lives on this server too, reached only through the Iran server ----
+def _echo(c):
+    try:
+        c.settimeout(15); k = c.recv(1)
+        if k == b'E':
+            while True:
+                d = c.recv(256)
+                if not d: break
+                c.sendall(d)
+        elif k == b'D':
+            n = min(int(c.recv(8) or b'0'), 4_000_000)
+            while n > 0: c.sendall(CHUNK[:n]); n -= len(CHUNK)
+    except OSError: pass
+    finally: c.close()
+
+def echo_server():
+    s = socket.socket(); s.bind(('127.0.0.1', 0)); s.listen(32)
+    def run():
+        while True:
+            try: threading.Thread(target=_echo, args=(s.accept()[0],), daemon=True).start()
+            except OSError: return
+    threading.Thread(target=run, daemon=True).start()
+    return s, s.getsockname()[1]
+
+def free_port():
+    with socket.socket() as s: s.bind(('127.0.0.1', 0)); return s.getsockname()[1]
+
+
+def test(t, way, speed=2_000_000, limit=14):
+    """Goes abroad → Iran → abroad over this way. → {ok, ms, mbps} or {ok: False, err}"""
+    srv, back = echo_server(); vis, key = free_port(), secrets.token_hex(8); d = tempfile.mkdtemp(prefix='otg-'); p = None
+    try:
+        head = [l for l in t.head_for(way).split('\n') if l and not re.match(r'(webServer\.|user = |transport\.poolCount|log\.)', l)]
+        cfg = '\n'.join([f'user = "g{secrets.token_hex(4)}"'] + head + ['transport.poolCount = 1', 'log.to = "console"', 'log.level = "warn"', 'log.disablePrintColor = true', '',
+            '[[proxies]]', 'name = "probe"', 'type = "stcp"', f'secretKey = "{key}"', 'localIP = "127.0.0.1"', f'localPort = {back}', '',
+            '[[visitors]]', 'name = "probev"', 'type = "stcp"', 'serverName = "probe"', f'secretKey = "{key}"', 'bindAddr = "127.0.0.1"', f'bindPort = {vis}', ''])
+        cfg = cfg.replace('loginFailExit = false', 'loginFailExit = true')
+        with open(d + '/c.toml', 'w') as f: f.write(cfg)
+        os.chmod(d + '/c.toml', 0o600)
+        with open(d + '/log', 'w') as lg: p = subprocess.Popen([FRPC, '-c', d + '/c.toml'], stdout=lg, stderr=lg)
+        end, ms = time.time() + limit, None
+        while time.time() < end and ms is None:
+            if p.poll() is not None: break
+            try:
+                with socket.create_connection(('127.0.0.1', vis), 1) as c:
+                    c.settimeout(5); c.sendall(b'E'); r = []
+                    for _ in range(4):
+                        a = time.time(); c.sendall(b'x' * 48); g = 0
+                        while g < 48:
+                            x = c.recv(64)
+                            if not x: raise OSError('closed')
+                            g += len(x)
+                        r.append((time.time() - a) * 500)      # there and back twice
+                    ms = min(r)
+            except OSError: time.sleep(0.6)
+        if ms is None:
+            with open(d + '/log', errors='replace') as f: lg = f.read().lower()
+            return {'ok': False, 'err': 'refused' if 'refused' in lg else 'rejected' if 'token' in lg or 'authoriz' in lg else 'cut' if 'eof' in lg or 'reset' in lg else 'no answer'}
+        o = {'ok': True, 'ms': round(ms)}
+        if speed:
+            a, n = time.time(), 0
+            try:
+                with socket.create_connection(('127.0.0.1', vis), 2) as c:
+                    c.settimeout(4); c.sendall(b'D%08d' % speed)
+                    while time.time() - a < 5:
+                        x = c.recv(262144)
+                        if not x: break
+                        n += len(x)
+            except OSError: pass
+            o['mbps'] = round(n * 8 / 1e6 / max(time.time() - a, 0.02), 1)
+            if n < speed / 20: o = {'ok': False, 'ms': o['ms'], 'err': 'opens, no data'}
+        return o
+    finally:
+        if p and p.poll() is None:
+            p.terminate()
+            try: p.wait(3)
+            except subprocess.TimeoutExpired: p.kill()
+        srv.close(); shutil.rmtree(d, ignore_errors=True)
+
+
+def score(r, way, t):
+    if not r.get('ok'): return -1
+    return r.get('mbps', 1) * (1.15 if way == t.base else 1) * (0.8 if way == 'wss' else 1)      # WSS shows its name to everybody on the line, so it comes last
+
+def test_all(t, say=None):
+    """First who answers, all at once; then the speed one after the other, so that they do not take it from each other."""
+    res, ths = {}, [threading.Thread(target=lambda w=w: res.__setitem__(w, test(t, w, speed=0)), daemon=True) for w in t.ways()]
+    for x in ths: x.start()
+    for x in ths: x.join(25)
+    for w in t.ways():
+        if (res.get(w) or {}).get('ok'): res[w] = test(t, w)
+        r = res.setdefault(w, {'ok': False, 'err': 'no answer'})
+        if say: say(w, r)
+    note(t, ways=[dict(res[w], id=w, name=NAMES.get(w, w)) for w in t.ways()], tested=int(time.time()))
+    return res
+
+
+def note(t, event=None, **kw):
+    with LOCK:
+        s = load(RUN + '/state.json', {}); o = s.setdefault(t.id, {}); o.update(kw); save(RUN + '/state.json', s)
+        if event:
+            h = load(HIST, []); h.insert(0, dict(event, t=int(time.time()), id=t.id, name=t.name)); save(HIST, h[:60])
+
+def move(t, way, why):
+    was = t.now or t.base
+    t.use(way); note(t, event={'from': was, 'to': way, 'why': why}, active=way, state='moved')
+    log(f'{t.name}: {NAMES.get(was, was)} -> {NAMES.get(way, way)} ({why})')
+
+
+def rescue(t, why):
+    note(t, state='searching'); log(f'{t.name}: {why}, testing every way'); cur = t.now or t.base
+    res = test_all(t); best = max(t.ways(), key=lambda w: score(res[w], w, t)); pts = score(res[best], best, t)
+    if pts < 0: note(t, state='none'); log(f'{t.name}: no way is open now'); return False
+    if best != cur and (why != 'slow' or pts > 1.7 * max(score(res[cur], cur, t), 0.1)): move(t, best, why); return True
+    if why != 'slow': t.again()      # this way is fine, only the connection was stuck
+    note(t, state='ok', active=cur); return True
+
+
+def watch(tid, stop):
+    down, slow, wait, nextq, best = 0, 0, 30, time.time() + 120, 0
+    while not stop.is_set():
+        try: t = Tun(tid)
+        except OSError: return
+        if t.role != 'kharej': return
+        if not t.auto or not t.running():
+            note(t, state='off' if not t.auto else 'stopped', active=t.now or t.base); down = 0; stop.wait(10); continue
+        quiet = t.silent()
+        if t.linked() and quiet < 35:
+            down, wait = 0, 30
+            if time.time() > nextq:      # every ten minutes a short look at the speed of the present way
+                nextq = time.time() + 600; r = test(t, t.now or t.base, speed=500_000)
+                if t.linked():
+                    v = r.get('mbps', 0) if r.get('ok') else 0; best = max(best * 0.97, v); slow = slow + 1 if v < min(4, best * 0.2) or not r.get('ok') else 0
+                    note(t, state='ok', active=t.now or t.base, ms=r.get('ms'), mbps=v, at=int(time.time()))
+                    if slow: nextq = time.time() + 60
+                    if slow >= 3: slow = 0; rescue(t, 'slow'); nextq = time.time() + 1200
+            else: note(t, state='ok', active=t.now or t.base)
+            stop.wait(6); continue
+        down = down or time.time()
+        if quiet < 35 and time.time() - down < 20: stop.wait(3); continue
+        if not rescue(t, 'no connection'):
+            stop.wait(wait); wait = min(wait * 2, 90)
+        down = 0; stop.wait(12)
+
+
+def tunnels():
+    o = ['main'] if os.path.isfile(CONF + '/tunnel.env') else []
+    try: o += sorted((d for d in os.listdir(CONF + '/tunnels') if re.fullmatch(r't\d+', d) and os.path.isfile(f'{CONF}/tunnels/{d}/tunnel.env')), key=lambda x: int(x[1:]))
+    except OSError: pass
+    return o
+
+def daemon():
+    os.makedirs(RUN, mode=0o700, exist_ok=True); stop = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *a: stop.set()); run = {}
+    while not stop.is_set():
+        for tid in tunnels():
+            if tid not in run or not run[tid].is_alive():
+                try:
+                    if Tun(tid).role != 'kharej': continue
+                except OSError: continue
+                run[tid] = threading.Thread(target=watch, args=(tid, stop), daemon=True); run[tid].start()
+        stop.wait(8)
+
+
+def table(w, r):
+    n = NAMES.get(w, w)
+    log(f'{n:<20} ' + (f"OPEN    {r['ms']} ms   {r.get('mbps', 0)} Mbit/s" if r.get('ok') else f"closed  ({r.get('err')})"))
+
+def main():
+    a = sys.argv[1:]
+    if not a or a[0] == 'run': return daemon()
+    t = Tun(a[1] if len(a) > 1 else 'main')
+    if t.role != 'kharej': sys.exit('ERROR: run this on the server abroad, it tests the ways by itself')
+    if a[0] == 'test':
+        log(f'Testing the ways of the tunnel "{t.name}" with real data (abroad -> Iran -> abroad) ...'); res = test_all(t, table); cur = t.now or t.base
+        good = [w for w in res if res[w].get('ok')]
+        log(f'Now in use: {NAMES.get(cur, cur)}'); log('OK: %d of %d ways are open' % (len(good), len(res)) if good else 'ERROR: no way to the Iran server is open now')
+        sys.exit(0 if good else 1)
+    if a[0] == 'reset':      # back to the method chosen by the user, without a restart
+        t.use(t.base, restart=False); note(t, active=t.base); return
+    if a[0] == 'use':
+        w = t.base if a[2] == 'base' else a[2]
+        if w not in t.ways(): sys.exit('ERROR: this tunnel has the ways: ' + ', '.join(t.ways()))
+        move(t, w, 'by hand')
+        for _ in range(20):
+            if Tun(t.id).linked(): log('OK: connected over ' + NAMES.get(w, w)); return
+            time.sleep(1)
+        sys.exit('ERROR: not connected over this way yet. With automatic switching on, the guard looks for another one in half a minute.')
+    sys.exit('usage: run | test ID | use ID WAY')
+
+main()
+GUARDEOF
+  chmod 755 /usr/local/bin/overtun-guard.py
+  cat > /etc/systemd/system/overtun-guard.service <<'EOF'
+[Unit]
+Description=Over-Tun guard (tests the ways to the Iran server and moves a cut tunnel)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/env python3 /usr/local/bin/overtun-guard.py run
+Restart=always
+RestartSec=5
+Nice=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload; systemctl enable overtun-guard >/dev/null 2>&1; systemctl restart overtun-guard
+}
+
+remove_guard() { svc_off overtun-guard; rm -f /etc/systemd/system/overtun-guard.service /usr/local/bin/overtun-guard.py; }
+
+guard() { [[ -f /usr/local/bin/overtun-guard.py ]] || { echo "ERROR: the guard is not installed on this server (run: over-tun update)"; return 1; }; python3 /usr/local/bin/overtun-guard.py "$@"; }
+
 # Self-healing Watchdog Pro: monitors frpc, Nginx (Stealth), and udp2raw (FakeTCP)
 write_watchdog() {
   cat > /usr/local/bin/overtun-watchdog.sh <<'EOF'
@@ -2254,6 +2639,12 @@ for f in /etc/overtun/tunnel.env /etc/overtun/tunnels/*/tunnel.env; do
     logger "overtun-watchdog: $svc transient miss ($n/2), letting FRP native reconnect handle it"
     continue
   fi
+  # the guard looks for another way by itself; here only its spoof engine is kept alive
+  if [ "$tr" != stealth ] && ! grep -q '^AUTOSWITCH=n' "$f" && systemctl is-active --quiet overtun-guard; then
+    [ "$tr" = faketcp ] && [ -n "$rawsvc" ] && [ $((n % 3)) = 0 ] && systemctl restart "$rawsvc"
+    continue
+  fi
+  grep -q '^PATHNOW=' "$f" && { systemctl restart "$svc"; continue; }
   frp=$(dirname "$f")/frp.toml
   if [ "$n" -ge 5 ] && { [ "$tr" = tls ] || [ "$tr" = wss ]; } && ! grep -q '^AUTOSWITCH=n' "$f"; then
     if [ "$tr" = tls ]; then
@@ -2301,6 +2692,7 @@ EOF
 remove_watchdog_if_unused() {
   local id
   for id in $(list_tunnels); do [[ $(tget $id ROLE) == kharej ]] && return 0; done
+  remove_guard
   systemctl disable --now overtun-watchdog.timer 2>/dev/null
   rm -f /etc/systemd/system/overtun-watchdog.* /usr/local/bin/overtun-watchdog.sh
 }
@@ -2314,13 +2706,18 @@ gen_tls() {
   rm -rf "$d"; mkdir -p "$d"; chmod 700 "$d"
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
     -keyout "$d/ca.key" -out "$d/ca.pem" -days 3650 -subj "/CN=Root CA" >/dev/null 2>&1 &&
+  sign_srv "$sni" || { echo -e "${RED}TLS certificate generation failed${NC}"; return 1; }
+}
+
+# certificate of the Iran server: its own name and a second one, which the backup way shows on the line instead of the first
+sign_srv() {
+  local sni=$1 d=$TDIR/tls
   openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
-    -keyout "$d/srv.key" -out "$d/srv.csr" -subj "/CN=$sni" >/dev/null 2>&1 &&
-  printf 'subjectAltName=DNS:%s\nextendedKeyUsage=serverAuth\n' "$sni" > "$d/ext.cnf" &&
+    -keyout "$d/new.key" -out "$d/srv.csr" -subj "/CN=$sni" >/dev/null 2>&1 &&
+  printf 'subjectAltName=DNS:%s,DNS:%s\nextendedKeyUsage=serverAuth\n' "$sni" "$(other_name "$sni")" > "$d/ext.cnf" &&
   openssl x509 -req -in "$d/srv.csr" -CA "$d/ca.pem" -CAkey "$d/ca.key" -CAcreateserial \
-    -out "$d/srv.pem" -days 3650 -extfile "$d/ext.cnf" >/dev/null 2>&1 ||
-    { echo -e "${RED}TLS certificate generation failed${NC}"; return 1; }
-  rm -f "$d/srv.csr" "$d/ext.cnf"
+    -out "$d/new.pem" -days 3650 -extfile "$d/ext.cnf" >/dev/null 2>&1 || { rm -f "$d"/new.* "$d/srv.csr" "$d/ext.cnf"; return 1; }
+  mv -f "$d/new.key" "$d/srv.key"; mv -f "$d/new.pem" "$d/srv.pem"; rm -f "$d/srv.csr" "$d/ext.cnf"
 }
 
 kh_proxies() {
@@ -2385,22 +2782,25 @@ gen_iran_config() {
   pool_for_mode "$mode" "$use_mux"
   {
     if [[ $tr == faketcp ]]; then
-      printf 'bindAddr = "127.0.0.1"\nbindPort = %s\nquicBindPort = %s\nproxyBindAddr = "0.0.0.0"\n' "$FPORT" "$FPORT"
+      # the real port is closed for everybody from outside (backup_on); only the spoof engine and the second door lead to it
+      local baddr=0.0.0.0; iptables -t raw -S PREROUTING >/dev/null 2>&1 || baddr=127.0.0.1
+      printf 'bindAddr = "%s"\nbindPort = %s\nquicBindPort = %s\nproxyBindAddr = "0.0.0.0"\n' "$baddr" "$FPORT" "$FPORT"
       printf 'auth.method = "token"\nauth.token = "%s"\n' "$token"
-      printf 'userConnTimeout = 30\ntransport.maxPoolCount = %s\ntransport.tcpMux = true\ntransport.tcpMuxKeepaliveInterval = 60\ntransport.heartbeatTimeout = 120\n' "$MAXPOOL"
+      printf 'userConnTimeout = 30\ntransport.maxPoolCount = %s\ntransport.tcpMux = true\ntransport.tcpMuxKeepaliveInterval = 60\ntransport.heartbeatTimeout = 60\n' "$MAXPOOL"
       printf 'transport.quic.keepalivePeriod = 10\ntransport.quic.maxIdleTimeout = 60\ntransport.quic.maxIncomingStreams = 100000\n'
       printf 'transport.tls.force = false\ntransport.tls.certFile = "%s"\ntransport.tls.keyFile = "%s"\n' "$cert_file" "$key_file"
     elif [[ $tr == stealth ]]; then
       printf 'bindAddr = "127.0.0.1"\nbindPort = %s\nproxyBindAddr = "0.0.0.0"\n' "$IPORT"
       printf 'auth.method = "token"\nauth.token = "%s"\n' "$token"
-      printf 'userConnTimeout = 30\ntransport.maxPoolCount = %s\ntransport.tcpMux = true\ntransport.tcpMuxKeepaliveInterval = 60\ntransport.heartbeatTimeout = 120\n' "$MAXPOOL"
+      printf 'userConnTimeout = 30\ntransport.maxPoolCount = %s\ntransport.tcpMux = true\ntransport.tcpMuxKeepaliveInterval = 60\ntransport.heartbeatTimeout = 60\n' "$MAXPOOL"
       printf 'transport.tls.force = false\n'
     else
       printf 'bindAddr = "0.0.0.0"\nbindPort = %s\nproxyBindAddr = "0.0.0.0"\n' "$tport"
       [[ $tr == kcp ]]  && printf 'kcpBindPort = %s\n' "$tport"
-      [[ $tr == quic ]] && printf 'quicBindPort = %s\ntransport.quic.keepalivePeriod = 10\ntransport.quic.maxIdleTimeout = 60\ntransport.quic.maxIncomingStreams = 100000\n' "$tport"
+      # TLS and WSS tunnels take QUIC on the same port number too, as one more way for the guard
+      [[ $tr == quic || ( $tr != kcp && -z $(ss -Hlun "( sport = :$tport )" 2>/dev/null) ) ]] && printf 'quicBindPort = %s\ntransport.quic.keepalivePeriod = 10\ntransport.quic.maxIdleTimeout = 60\ntransport.quic.maxIncomingStreams = 100000\n' "$tport"
       printf 'auth.method = "token"\nauth.token = "%s"\n' "$token"
-      printf 'userConnTimeout = 30\ntransport.maxPoolCount = %s\ntransport.tcpMux = %s\ntransport.heartbeatTimeout = 120\n' "$MAXPOOL" "$use_mux"
+      printf 'userConnTimeout = 30\ntransport.maxPoolCount = %s\ntransport.tcpMux = %s\ntransport.heartbeatTimeout = 60\n' "$MAXPOOL" "$use_mux"
       [[ $use_mux == true ]] && printf 'transport.tcpMuxKeepaliveInterval = 60\n'
       printf 'transport.tls.force = true\ntransport.tls.certFile = "%s"\ntransport.tls.keyFile = "%s"\n' "$cert_file" "$key_file"
     fi
@@ -2448,6 +2848,7 @@ gen_kharej_config() {
   if [[ $tr != faketcp && -f $RAW_SVC_FILE ]]; then
     systemctl disable --now "$RAW_SVC" 2>/dev/null || true; rm -f "$RAW_SVC_FILE"
   fi
+  local asw; asw=$(tget $TID AUTOSWITCH 2>/dev/null)
   local proto=$tr srv_addr=$ip srv_port=$tport host_fmt
   host_fmt=$(fmt_host "$ip")
   if [[ $tr == faketcp ]]; then
@@ -2475,7 +2876,7 @@ gen_kharej_config() {
     printf 'transport.protocol = "%s"\ntransport.poolCount = %s\ntransport.tcpMux = %s\n' "$proto" "$POOL" "$use_mux"
     [[ $use_mux == true ]] && printf 'transport.tcpMuxKeepaliveInterval = 60\n'
     printf 'transport.dialServerTimeout = 15\ntransport.dialServerKeepalive = 60\n'
-    printf 'transport.heartbeatInterval = 15\ntransport.heartbeatTimeout = 120\n'
+    printf 'transport.heartbeatInterval = 15\ntransport.heartbeatTimeout = 60\n'
     if [[ $tr == stealth || ($tr == faketcp && $proto == kcp) ]]; then
       printf 'transport.tls.enable = false\n'
     elif [[ $tr == faketcp && $proto == quic ]]; then
@@ -2492,6 +2893,7 @@ gen_kharej_config() {
   } > $FRP_CONF
   chmod 600 $FRP_CONF
   write_env kharej "$tr" "$tport" "$ports" "$udp" "$sni" "$ip" "$certmode" "" "$wspath" "$wskey" "$rawkey" "$rmode" "$rciph" "$rauth"
+  rm -f $TDIR/frp.base.toml; [[ $asw == n ]] && set_env AUTOSWITCH n
   KH_TPORT=$tport; KH_PORTS=$ports; KH_TR=$tr
 }
 
@@ -2669,7 +3071,7 @@ do_setup_kharej() {
   gen_kharej_config "$ip" "$code" "$mode" || return 1
   apply_profile "$mode"
   write_service frpc
-  write_watchdog
+  write_watchdog; write_guard
   systemctl is-active --quiet overtun-spoof 2>/dev/null && apply_spoof_rules >/dev/null 2>&1 || true
   for p in ${KH_PORTS//,/ }; do
     port_in_use "$p" || echo -e "${YEL}Warning: nothing is listening on port $p on this server yet (start your service, e.g. Xray, on it).${NC}"
@@ -2686,19 +3088,19 @@ do_setup_kharej() {
 
 choose_transport() {
   echo -e "\n${CYN}Standard Tunnel method:${NC}"
-  echo "  1) WSS          - WebSocket+TLS, HTTPS-like, high-load safe               [RECOMMENDED]"
+  echo "  1) TLS          - looks like an ordinary HTTPS connection, lowest ping     [RECOMMENDED]"
   echo "  2) STEALTH Pro+ - Double-Nginx TLS 1.3 + Secret Path/Header + Let's Encrypt + Decoy"
-  echo "  3) TLS          - Direct TCP+TLS (No 0x17 byte) + Let's Encrypt"
+  echo "  3) WSS          - WebSocket+TLS (its first line is readable on the way, easier to recognise)"
   echo "  4) QUIC         - UDP (great on lossy lines; UDP must be open)"
   echo "  5) KCP          - UDP for extreme packet loss"
   echo -e "  ${YEL}(For Spoof FakeTCP / ICMP tunnels, use 'S' -> Spoof Pro Center in the main menu)${NC}"
   read -rp "Choose [1]: " t
   case ${t:-1} in
     2) TRANSPORT=stealth ;;
-    3) TRANSPORT=tls ;;
+    3) TRANSPORT=wss ;;
     4) TRANSPORT=quic ;;
     5) TRANSPORT=kcp ;;
-    *) TRANSPORT=wss ;;
+    *) TRANSPORT=tls ;;
   esac
 }
 
@@ -2753,7 +3155,7 @@ setup_iran() {
     read -rp "Use real Let's Encrypt SSL certificate? (recommended vs DPI) [Y/n]: " cl
     if [[ $cl =~ ^[Nn]$ ]]; then
       CERTMODE=self
-      read -rp "TLS domain / SNI [www.speedtest.net]: " SNI; SNI=${SNI:-www.speedtest.net}
+      read -rp "TLS domain / SNI [www.aparat.com]: " SNI; SNI=${SNI:-www.aparat.com}
     else
       CERTMODE=le
       read -rp "Your domain pointed to this Iran IP (e.g. edge.yourdomain.com): " SNI
@@ -2789,7 +3191,7 @@ status() {
     use_tunnel $id; . $CONF
     echo -ne "\n${YEL}■ $(tname $id)${NC}  ($ROLE | $TRANSPORT :$TPORT | cert:${CERTMODE:-self} | ports $PORTS)  service: $(systemctl is-active $SVC_NAME)  "
     if [[ $ROLE == kharej ]]; then
-      kharej_linked && echo -e "${GRN}CONNECTED${NC} -> $PEER" || echo -e "${RED}NOT connected${NC}"
+      kharej_linked && echo -e "${GRN}CONNECTED${NC} -> $PEER$(w=$(tget $id PATHNOW); [[ -n $w ]] && echo "  (the guard moved it to: $w)")" || echo -e "${RED}NOT connected${NC}"
     else
       local n; n=$(curl -s --max-time 3 http://127.0.0.1:$API_IRAN/api/serverinfo | grep -oP '"clientCounts":\s*\K\d+')
       [[ ${n:-0} -gt 0 ]] && echo -e "${GRN}CONNECTED${NC} (kharej clients: $n)" || echo -e "${RED}no kharej server connected${NC}"
@@ -2799,6 +3201,22 @@ status() {
   pick_tunnel || return
   echo "--- last logs: $(tname $TID) ---"
   journalctl -u $SVC_NAME -n 20 --no-pager | cut -c1-220
+}
+
+guard_menu() {
+  pick_tunnel kharej || return
+  local a=on; [[ $(tget $TID AUTOSWITCH) == n ]] && a=off
+  echo -e "Automatic switching: ${YEL}$a${NC}   method: $(tget $TID TRANSPORT)   way now: $(w=$(tget $TID PATHNOW); echo "${w:-the chosen method}")"
+  echo "  1) Test every way to the Iran server now (real data, about half a minute)   [default]"
+  echo "  2) Automatic switching on / off"
+  echo "  3) Take one way by hand"
+  read -rp "Choose [1]: " c
+  case ${c:-1} in
+    1) $CMD -t "$TID" paths ;;
+    2) $CMD -t "$TID" auto $([[ $a == on ]] && echo off || echo on) ;;
+    3) read -rp "Way (base, tls, tls2, wss, quic): " w; $CMD -t "$TID" path "$w" ;;
+    *) echo "Cancelled." ;;
+  esac
 }
 
 restart_tunnel() {
@@ -2933,7 +3351,7 @@ spoof_center_menu() {
   while true; do
     clear
     echo -e "${GOLD}╔══════════════════════════════════════════════════════════╗${NC}"
-    echo -e "${GOLD}║       Over-Tun v7.0 — DEDICATED SPOOF PRO STUDIO         ║${NC}"
+    echo -e "${GOLD}║       Over-Tun v7.1 — DEDICATED SPOOF PRO STUDIO         ║${NC}"
     echo -e "${GOLD}║     FakeTCP / ICMP Raw Tunnels  +  DPI Spoof Shield      ║${NC}"
     echo -e "${GOLD}╚══════════════════════════════════════════════════════════╝${NC}"
     spst=$(systemctl is-active overtun-spoof 2>/dev/null || echo inactive)
@@ -3013,7 +3431,7 @@ auto_deploy_menu() {
   local GOLD='\033[38;5;178m' r_ch lrole local_ip ir_ip kh_ip ssh_port ssh_user ssh_pass m_ch method tport ports udp dom sh_ch auto_sh sec_f
   clear
   echo -e "${GOLD}╔══════════════════════════════════════════════════════════╗${NC}"
-  echo -e "${GOLD}║     Over-Tun v7.0 — ZERO-TOUCH DUAL-SERVER DEPLOY        ║${NC}"
+  echo -e "${GOLD}║     Over-Tun v7.1 — ZERO-TOUCH DUAL-SERVER DEPLOY        ║${NC}"
   echo -e "${GOLD}║   Give IP + SSH Password -> Auto-Tunnel Iran & Kharej    ║${NC}"
   echo -e "${GOLD}╚══════════════════════════════════════════════════════════╝${NC}"
   write_deploy_engine
@@ -3077,7 +3495,7 @@ smart_tunnel_menu() {
   local GOLD='\033[38;5;178m' B='\033[1m' r_ch rl cat_ch cat ir_ip kh_ip dom local_ip peer_ip
   clear
   echo -e "${GOLD}╔══════════════════════════════════════════════════════════╗${NC}"
-  echo -e "${GOLD}║       Over-Tun v7.0 — SMART TUNNEL AUTO-ADVISOR          ║${NC}"
+  echo -e "${GOLD}║       Over-Tun v7.1 — SMART TUNNEL AUTO-ADVISOR          ║${NC}"
   echo -e "${GOLD}║    Live Route Diagnostics · Auto-Select · 1-Click Build  ║${NC}"
   echo -e "${GOLD}╚══════════════════════════════════════════════════════════╝${NC}"
   local_ip=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.*src \([0-9.]*\).*/\1/p')
@@ -3168,8 +3586,9 @@ s_st = max(15, min(98, (91 + (7 if cat=='stealth' else 5 if cat=='auto' else 0) 
 cands.append(('stealth', 'Stealth Pro+ (Double-Nginx TLS 1.3)', s_st, st_ok, 'std', 'stealth', '', '', 'le'))
 ws_cm = 'le' if st_ok else 'self'
 s_ws = max(15, min(97, 86 + (8 if cat=='standard' else 4 if cat=='spoof' else 6 if cat=='auto' else 0) + (4 if loss<2 and (jit or 0)<18 and (tcp_ok or icmp_ok) else 0) - (14 if loss>=5 else 0) - (18 if not tcp_ok and icmp_ok else 25 if not tcp_ok else 0)))
-cands.append(('wss', 'WSS (WebSocket+TLS) + DPI Spoof Shield', s_ws, True, 'std', 'wss', '', '', ws_cm))
 s_tl = max(15, min(95, 80 + (7 if cat=='standard' else 0) + (9 if loss==0 and (jit or 0)<10 and (rtt or 999)<95 else 0) - (12 if loss>=3 else 0) - (18 if not tcp_ok and icmp_ok else 0)))
+s_tl, s_ws = max(s_tl, s_ws), max(s_tl, s_ws) - 6      # the first line of WSS is readable on the way: TLS comes before it
+cands.append(('wss', 'WSS (WebSocket+TLS) + DPI Spoof Shield', s_ws, True, 'std', 'wss', '', '', ws_cm))
 cands.append(('tls', 'TLS Direct (Lowest Ping)', s_tl, True, 'std', 'tls', '', '', ws_cm))
 cands.sort(key=lambda x: (x[2], 1 if x[3] else 0), reverse=True)
 best = next((c for c in cands if c[3]), cands[0])
@@ -3209,8 +3628,8 @@ PRINTEOF
     if [[ $b_kind == spoof ]]; then
       do_setup_spoof_iran "$b_tr" "$tp" "$PORTS_IN" "$UDP" "$b_mode" "$TNAME" "$b_ciph" "$b_auth" ""
     else
-      local eff_sni=${dom:-www.speedtest.net}
-      [[ $b_cm == self ]] && eff_sni=${dom:-www.speedtest.net}
+      local eff_sni=${dom:-www.aparat.com}
+      [[ $b_cm == self ]] && eff_sni=${dom:-www.aparat.com}
       do_setup_iran "$b_tr" "$tp" "$eff_sni" "$PORTS_IN" "$UDP" "$b_mode" "$TNAME" "$b_cm" ""
     fi
   else
@@ -3246,7 +3665,7 @@ remove_tunnel() {
   local nm tp; nm=$(tname $TID); tp=$(tget $TID TPORT)
   svc_off $SVC_NAME "$RAW_SVC"
   [[ -f $RAW_SVC_FILE ]] && cleanup_raw_rules "$tp"
-  clear_raw_iplock "$TID"
+  clear_raw_iplock "$TID"; backup_off
   rm -rf $SVC_FILE $DROPIN_DIR "$RAW_SVC_FILE"
   if [[ -f $NGINX_CONF || -f $NGINX_ALLOW ]]; then
     rm -f "$NGINX_CONF" "$NGINX_ALLOW"
@@ -3254,7 +3673,7 @@ remove_tunnel() {
     nginx -t >/dev/null 2>&1 && systemctl reload nginx 2>/dev/null || true
   fi
   hosts_unpin
-  if [[ $TID == main ]]; then rm -rf $CONF_DIR/frp.toml $CONF_DIR/tunnel.env $CONF_DIR/tls $CONF_DIR/code.txt $CONF_DIR/iplock.list
+  if [[ $TID == main ]]; then rm -rf $CONF_DIR/frp.toml $CONF_DIR/tunnel.env $CONF_DIR/tls $CONF_DIR/code.txt $CONF_DIR/iplock.list $CONF_DIR/frp.base.toml
   else rm -rf "$TDIR"; fi
   remove_watchdog_if_unused
   if (( $(n_tunnels) == 0 )); then
@@ -3310,16 +3729,19 @@ fake_speed_menu() {
 #  WEB PANEL: install / program / remove
 # =====================================================================
 
+# A small system may have no python, or only its reduced edition without the parts that the panel and the guard use.
+need_python() {
+  python3 -c 'import gzip, http.server, http.cookies, urllib.request, hashlib' 2>/dev/null && return 0
+  echo -e "${YEL}Installing python3...${NC}"
+  if command -v apt-get >/dev/null; then
+    export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
+    apt-get -o DPkg::Lock::Timeout=120 update -y >/dev/null 2>&1; apt-get -o DPkg::Lock::Timeout=120 install -y python3 >/dev/null 2>&1
+  else dnf install -y python3 >/dev/null 2>&1 || yum install -y python3 >/dev/null 2>&1; fi
+  python3 -c 'import gzip, http.server' 2>/dev/null
+}
+
 install_web() {
-  # a small system may have no python, or only its reduced edition without the parts that the panel uses
-  if ! python3 -c 'import gzip, http.server, http.cookies, urllib.request, hashlib' 2>/dev/null; then
-    echo -e "${YEL}Installing python3...${NC}"
-    if command -v apt-get >/dev/null; then
-      export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
-      apt-get -o DPkg::Lock::Timeout=120 update -y >/dev/null 2>&1; apt-get -o DPkg::Lock::Timeout=120 install -y python3 >/dev/null 2>&1
-    else dnf install -y python3 >/dev/null 2>&1 || yum install -y python3 >/dev/null 2>&1; fi
-  fi
-  python3 -c 'import gzip, http.server' 2>/dev/null || { echo -e "${RED}python3 not available (try: apt update && apt install -y python3)${NC}"; return; }
+  need_python || { echo -e "${RED}python3 not available (try: apt update && apt install -y python3)${NC}"; return; }
   local RP=$((RANDOM % 30000 + 20000)) old
   old=$(grep -oP '^WEB_PORT=\K\d+' $CONF_DIR/web.conf 2>/dev/null); [[ -n $old ]] && RP=$old
   read -rp "Panel port [$RP]: " WP; WP=${WP:-$RP}
@@ -3361,7 +3783,7 @@ from http.cookies import SimpleCookie
 from urllib.parse import urlparse, parse_qs
 from collections import deque
 
-VERSION = 'v7.0'
+VERSION = 'v7.1'
 SUPPORT = 'https://t.me/OveralTeam'
 CONF_DIR = '/etc/overtun'
 CMD = '/usr/local/bin/over-tun'
@@ -3501,10 +3923,13 @@ def tunnels():
         try: frp_txt = open(d + '/frp.toml').read()
         except OSError: frp_txt = ''
         mux_on = 'transport.tcpMux = true' in frp_txt
+        now = e.get('PATHNOW', '') if r == 'kharej' else ''      # the guard moved the tunnel to this way
+        tk = re.search(r'^auth\.token = "([^"]+)"', frp_txt, re.M); bp = 20000 + int(hashlib.sha256(('overtun-backup:' + tk.group(1)).encode()).hexdigest()[:7], 16) % 12000 if tk else 0
         out.append({'id': tid, 'dir': d, 'name': e.get('NAME') or tid, 'role': r, 'transport': e.get('TRANSPORT', ''), 'certmode': e.get('CERTMODE', 'self'), 'decoy': e.get('DECOY', ''), 'wspath': e.get('WSPATH', ''), 'mux': mux_on, 'rawmode': e.get('RAWMODE', 'faketcp'), 'rawcipher': e.get('RAWCIPHER', 'none'), 'rawauth': e.get('RAWAUTH', 'crc32'), 'rawsvc': e.get('RAWSVC', ''),
                     'tport': tp, 'ports': sorted({int(p) for p in e.get('PORTS', '').split(',') if p.strip().isdigit()}),
                     'udp': e.get('UDP') == 'y', 'sni': e.get('SNI', ''), 'peer': e.get('PEER', ''),
                     'api': api_p or ((7500 if r == 'iran' else 7400) + n - 1),
+                    'now': now, 'bport': bp if e.get('TRANSPORT') != 'stealth' else 0, 'auto': e.get('AUTOSWITCH') != 'n', 'lport': bp if now == 'tls2' else tp,
                     'svc': e.get('SVC') or ('overtun' if tid == 'main' else 'overtun-' + tid)})
     _tc[0], _tc[1] = time.time(), out
     return out
@@ -3643,8 +4068,9 @@ def conns():
         tun = []; tp = t['tport']
         if t['role'] == 'iran':
             ips = {p: set() for p in t['ports']}
+            inner = 17600 + (0 if t['id'] == 'main' else int(t['id'][1:]) - 1) if t['transport'] == 'faketcp' else tp      # spoof tunnels: second door
             for lh, lp, ph, pp in est:
-                if lp == tp: tun.append(ph)
+                if lp == tp or (lp == inner and not ph.startswith('127.')): tun.append(ph)
                 elif lp in ips and not ph.startswith('127.') and ph != '::1':
                     ips[lp].add(ph); cnt[t['id']] = cnt.get(t['id'], 0) + 1
             if not tun and t['transport'] in ('faketcp', 'quic', 'kcp'): tun = quiet_peers(t['id'])
@@ -3653,7 +4079,7 @@ def conns():
         else:
             per = {p: 0 for p in t['ports']}
             for lh, lp, ph, pp in est:
-                if pp == tp and ph == t['peer']: tun.append(ph)
+                if pp == t['lport'] and ph == t['peer']: tun.append(ph)
                 elif pp in per and ph in ('127.0.0.1', '::1'): per[pp] += 1
             res[t['id']] = (tun, per); cnt[t['id']] = sum(per.values())
     USERS[0] = len(allip); CONNS[0] = sum(cnt.values())
@@ -3726,12 +4152,13 @@ def meter_rules(ts, v6):
             ip = _peer_ip(t['peer']) if t['peer'] else ''
             if not ip or (':' in ip) != v6 or not t['tport']: continue
             proto = _proto(t, v6)
-            sp, dp = ('', '') if 'icmp' in proto else (f' --sport {t["tport"]}', f' --dport {t["tport"]}')
+            sp, dp = ('', '') if 'icmp' in proto else (f' --sport {t["lport"]}', f' --dport {t["lport"]}')
             inp.append(f'-A OVERTUN_ACI -s {ip} -p {proto}{sp} {up}')
             outp.append(f'-A OVERTUN_ACO -d {ip} -p {proto}{dp} {dn}')
     return inp, outp
 
 def _proto(t, v6=False):
+    if t['now']: return 'udp' if t['now'] in ('quic', 'kcp') else 'tcp'
     if t['transport'] == 'faketcp': return {'icmp': 'ipv6-icmp' if v6 else 'icmp', 'udp': 'udp'}.get(t['rawmode'], 'tcp')
     return 'udp' if t['transport'] in ('quic', 'kcp') else 'tcp'
 
@@ -3759,7 +4186,7 @@ def meter_setup(ts):
 def meter_read(ts):
     """{tunnel: (bytes to the users, bytes from the users)} or None when this server has no usable iptables"""
     now = time.time()
-    sig = json.dumps([[t['id'], t['role'], t['ports'], t['udp'], t['peer'], t['tport'], t['transport'], t['rawmode']] for t in ts])
+    sig = json.dumps([[t['id'], t['role'], t['ports'], t['udp'], t['peer'], t['tport'], t['transport'], t['rawmode'], t['now']] for t in ts])
     if sig != METER['sig'] or now - METER['checked'] > (60 if METER['ok'] else 300):
         fresh = sig != METER['sig']
         METER['sig'], METER['checked'] = sig, now
@@ -3806,7 +4233,7 @@ def history(k):
 
 RATES = {}           # tunnel -> [download, upload] in bit/s
 def sampler():
-    rx0, tx0 = net(); i0, t0 = cpu_times(); last = time.time(); n = 0; act = {}; sb0 = None; sig0 = ''; last_rxr = 0; last_txr = 0; last_sb_t = last; mt0 = None; mt_t = last
+    gseen = int(time.time()); rx0, tx0 = net(); i0, t0 = cpu_times(); last = time.time(); n = 0; act = {}; sb0 = None; sig0 = ''; last_rxr = 0; last_txr = 0; last_sb_t = last; mt0 = None; mt_t = last
     while True:
         time.sleep(1)
         try:
@@ -3840,6 +4267,9 @@ def sampler():
                 sb0, sig0 = sb, sig
             rxr, txr = (last_rxr, last_txr) if S['src'] != 'nic' else (nrx, ntx)
             if n % 4 == 0: act = svc_states(ts)
+            if n % 5 == 0:      # a tunnel that the guard moved to another way
+                for h in reversed([h for h in load_json(CONF_DIR + '/guard.json', []) if h.get('t', 0) > gseen]):
+                    add_event('path', f"{h.get('name', '')}: {WAYN.get(h.get('from'), '')} → {WAYN.get(h.get('to'), '')}"); gseen = h['t']
             n += 1
             with LOCK:
                 S['hist'].append([round(now, 1), round(rxr), round(txr)]); S['cpu'] = cpu
@@ -3897,7 +4327,7 @@ def pinger():
                     if peer:
                         m2 = re.search(r'time=([\d.]+)', sh(['ping', '-c1', '-W2', peer]))
                         lat = float(m2.group(1)) if m2 else None
-                        if lat is None and t['role'] == 'kharej': lat = tcp_rtt(peer, t['tport'])
+                        if lat is None and t['role'] == 'kharej': lat = tcp_rtt(peer, t['lport'])
                     lt[t['id']] = None if lat is None else round(lat, 1)
                     if first is None and lat is not None: first = lat
                 with LOCK: S['lat_t'] = lt
@@ -4002,7 +4432,7 @@ def start_job(action, args, label, tid=None):
 NAME_RX = r'^[^\'"`$\\;&|<>(){}*?\[\]#=\r\n]{1,24}$'
 ARG_RX = {'mode': [r'^(medium|turbo|advanced)$'], 'port-add': [r'^\d{1,5}$'], 'port-del': [r'^\d{1,5}$'],
           'method': [r'^(wss|tls)$'], 'reconnect': [r'^[A-Za-z0-9.:-]{3,100}$', r'^[A-Za-z0-9+/=]{20,10000}$'],
-          'rename': [NAME_RX], 'restart': [], 'stop': [], 'start': [], 'remove-tunnel': [], 'audit': [], 'iplock': [r'^(auto|off|status)$'], 'iplock-set': [r'^[0-9a-fA-F.:,/ ]{3,300}$'], 'mux': [r'^(on|off)$'], 'spoof': [r'^(on|off)$', r'^(combo|fake|frag)$', r'^[A-Za-z0-9.-]{3,100}$', r'^[0-9]{1,2}$', r'^[01]$', r'^(auto|[0-9]{1,5}(,[0-9]{1,5}){0,15})$'], 'spoof-test': [], 'spoof-probe': [], 'spoof-edit': [r'^(faketcp|icmp|udp)$', r'^(aes128cbc|xor|none)$', r'^(md5|hmac_sha1|crc32|none)$'], 'spoof-rekey': []}
+          'rename': [NAME_RX], 'restart': [], 'stop': [], 'start': [], 'remove-tunnel': [], 'audit': [], 'paths': [], 'path': [r'^(base|tls|tls2|wss|quic|kcp|raw)$'], 'auto': [r'^(on|off)$'], 'iplock': [r'^(auto|off|status)$'], 'iplock-set': [r'^[0-9a-fA-F.:,/ ]{3,300}$'], 'mux': [r'^(on|off)$'], 'spoof': [r'^(on|off)$', r'^(combo|fake|frag)$', r'^[A-Za-z0-9.-]{3,100}$', r'^[0-9]{1,2}$', r'^[01]$', r'^(auto|[0-9]{1,5}(,[0-9]{1,5}){0,15})$'], 'spoof-test': [], 'spoof-probe': [], 'spoof-edit': [r'^(faketcp|icmp|udp)$', r'^(aes128cbc|xor|none)$', r'^(md5|hmac_sha1|crc32|none)$'], 'spoof-rekey': []}
 JOB_RX = {'setup-spoof-iran': [r'^(faketcp|icmp|udp)$', r'^\d{1,5}$', r'^\d{1,5}(,\d{1,5}){0,30}$', r'^[yn]$', r'^(medium|turbo|advanced)$', NAME_RX, r'^(aes128cbc|xor|none)$', r'^(md5|hmac_sha1|crc32|none)$', r'^(|[A-Za-z0-9_-]{6,32})$'],
           'setup-iran': [r'^(stealth|tls|wss|quic|kcp)$', r'^\d{1,5}$', r'^[A-Za-z0-9.-]{3,100}$', r'^\d{1,5}(,\d{1,5}){0,30}$', r'^[yn]$', r'^(medium|turbo|advanced)$', NAME_RX, r'^(le|self)$', r'^(|https?://[A-Za-z0-9._~:/?#\[\]@!$&()*+,;=%-]{4,200})$'],
           'setup-kharej': [r'^[A-Za-z0-9.:-]{3,100}$', r'^[A-Za-z0-9+/=]{20,10000}$', r'^(medium|turbo|advanced)$', r'^[^\'"`$\\;&|<>(){}*?\[\]#=\r\n]{0,24}$'],
@@ -4372,15 +4802,15 @@ def smart_analyze(d):
     if loss >= 5: s_ws -= 14
     if not tcp_ok and icmp_ok: s_ws -= 18
     if not tcp_ok and not icmp_ok: s_ws -= 25
-    s_ws = max(15, min(97, s_ws))
+    s_ws = max(15, min(97, s_ws)); s_tls = s_ws; s_ws = max(15, s_ws - 6)      # the first line of WSS is readable on the way: TLS comes before it
     ws_cm = 'le' if (dom and dns_info['matches_iran'] and hw['port80_ok']) else 'self'
     cands.append({
         'id': 'wss', 'title': 'WSS (WebSocket+TLS)' + (' + سپر DPI Spoof' if hw['nfqueue'] else ''), 'kind': 'standard',
-        'transport': 'wss', 'certmode': ws_cm, 'sni': dom if ws_cm == 'le' else 'www.speedtest.net',
+        'transport': 'wss', 'certmode': ws_cm, 'sni': dom if ws_cm == 'le' else 'www.aparat.com',
         'tport': best_port, 'mode': rec_mode, 'dpi_shield': hw['nfqueue'],
         'score': s_ws, 'needs_domain': False, 'ready': True,
         'why': f'پایدار، پرسرعت و سازگار با اکثر اینترنت‌های ایران بدون نیاز به دامنه' + ('؛ همراه با سپر ضد DPI (Fake ClientHello + SNI Fragment) روی سرور خارج.' if hw['nfqueue'] else '.'),
-        'tags': ['پیشنهادی عمومی', 'سازگار با ایران', 'سپر DPI آماده' if hw['nfqueue'] else 'بدون دامنه']
+        'tags': ['راه دوم', 'سازگار با ایران', 'سپر DPI آماده' if hw['nfqueue'] else 'بدون دامنه']
     })
 
     # Candidate E: Direct TLS
@@ -4389,14 +4819,14 @@ def smart_analyze(d):
     if loss == 0 and jitter < 10 and (rtt is not None and rtt < 95): s_tl += 9
     if loss >= 3: s_tl -= 12
     if not tcp_ok and icmp_ok: s_tl -= 18
-    s_tl = max(15, min(95, s_tl))
+    s_tl = max(s_tls, min(95, s_tl))
     cands.append({
         'id': 'tls', 'title': 'TLS مستقیم (کمترین پینگ)', 'kind': 'standard',
-        'transport': 'tls', 'certmode': ws_cm, 'sni': dom if ws_cm == 'le' else 'www.speedtest.net',
+        'transport': 'tls', 'certmode': ws_cm, 'sni': dom if ws_cm == 'le' else 'www.aparat.com',
         'tport': best_port, 'mode': rec_mode, 'dpi_shield': hw['nfqueue'],
         'score': s_tl, 'needs_domain': False, 'ready': True,
-        'why': 'حذف کامل سربار WebSocket و کمترین تأخیر ممکن روی مسیرهای کاملاً تمیز و بدون پکت‌لاس.',
-        'tags': ['کمترین پینگ', 'حداکثر سرعت', 'بدون بایت 0x17']
+        'why': 'روی خط مثل یک اتصال معمولی HTTPS دیده می‌شود و کمترین تأخیر را دارد. اگر این راه قطع شود، سرور خارج خودش تانل را به راه باز بعدی می‌برد.',
+        'tags': ['پیشنهادی عمومی', 'کمترین پینگ', 'بدون دامنه']
     })
 
     # Candidate F: QUIC (UDP)
@@ -4408,7 +4838,7 @@ def smart_analyze(d):
     s_qu = max(15, min(90, s_qu))
     cands.append({
         'id': 'quic', 'title': 'QUIC (مبتنی بر UDP)', 'kind': 'standard',
-        'transport': 'quic', 'certmode': ws_cm, 'sni': dom if ws_cm == 'le' else 'www.speedtest.net',
+        'transport': 'quic', 'certmode': ws_cm, 'sni': dom if ws_cm == 'le' else 'www.aparat.com',
         'tport': best_port, 'mode': rec_mode, 'dpi_shield': False,
         'score': s_qu, 'needs_domain': False, 'ready': True,
         'why': 'مناسب خطوط پرنوسان با پکت‌لاس متوسط؛ فقط در صورتی استفاده کنید که ترافیک UDP بین دو سرور باز باشد.',
@@ -4494,7 +4924,7 @@ def spoof_info_api():
             'rawsvc': rsvc, 'raw_active': ract, 'active': bool(act_frp.get(t['id'])),
             'up': bool((S['tun'].get(t['id']) or {}).get('up')), 'code': code, 'mux': t.get('mux', True),
             'peers': sorted(set(tun_peers)) if t['role'] == 'iran' else [], 'iplock': lk,
-            'users': sum(pp.values()), 'lat': lat_val,
+            'users': sum(pp.values()), 'lat': lat_val, 'guard': guard_info(t), 'bport': t['bport'],
         })
     started = int(st.get('started') or 0)
     return {
@@ -4519,11 +4949,21 @@ def spoof_info_api():
         }
     }
 
+WAYN = {'tls': 'TLS', 'tls2': 'TLS (second port)', 'wss': 'WSS', 'quic': 'QUIC', 'kcp': 'KCP', 'raw': 'Spoof', 'stealth': 'Stealth', 'faketcp': 'Spoof'}
+def guard_info(t, st=None):
+    """what the guard on the server abroad knows about the ways of this tunnel"""
+    if t['role'] != 'kharej' or not os.path.exists('/usr/local/bin/overtun-guard.py'): return None
+    st = (load_json('/run/overtun-guard/state.json', {}) if st is None else st).get(t['id']) or {}
+    hist = [h for h in load_json(CONF_DIR + '/guard.json', []) if h.get('id') == t['id']][:4]
+    return {'auto': t['auto'], 'now': t['now'] or ('raw' if t['transport'] == 'faketcp' else t['transport']), 'base': 'raw' if t['transport'] == 'faketcp' else t['transport'],
+            'state': st.get('state', ''), 'ways': st.get('ways') or [], 'tested': st.get('tested') or 0, 'mbps': st.get('mbps'), 'ms': st.get('ms'), 'at': st.get('at') or 0, 'bport': t['bport'],
+            'moves': [[h.get('t'), WAYN.get(h.get('from'), ''), WAYN.get(h.get('to'), ''), h.get('why', '')] for h in hist]}
+
 def config_info():
     ts = tunnels(); act = svc_states(ts); out = []; cn = conns()
     for t in ts:
         d = {k: t[k] for k in ('id', 'name', 'role', 'transport', 'tport', 'ports', 'udp', 'sni', 'peer', 'certmode', 'decoy', 'wspath', 'mux', 'rawmode', 'rawcipher', 'rawauth', 'rawsvc')}
-        d.update({'code': '', 'pstatus': {}, 'active': bool(act.get(t['id'])), 'up': bool((S['tun'].get(t['id']) or {}).get('up')), 'peers': []})
+        d.update({'guard': guard_info(t), 'bport': t['bport'], 'code': '', 'pstatus': {}, 'active': bool(act.get(t['id'])), 'up': bool((S['tun'].get(t['id']) or {}).get('up')), 'peers': []})
         if t['role'] == 'iran':
             try: d['code'] = open(t['dir'] + '/code.txt').read().strip()
             except OSError: pass
@@ -4588,7 +5028,7 @@ def stats(since):
                    'active': bool(st.get('active')), 'since': st.get('since', now), 'users': sum(pp.values()),
                    'lat': latt.get(t['id']), 'peers': sorted(set(tun)) if t['role'] == 'iran' else [],
                    'rawmode': t.get('rawmode', ''), 'dl': round(RATES[t['id']][0]) if t['id'] in RATES else None, 'ul': round(RATES[t['id']][1]) if t['id'] in RATES else None,
-                   'conns': CONN_T.get(t['id'], 0)})
+                   'conns': CONN_T.get(t['id'], 0), 'now': WAYN.get(t['now'], '')})
     f = tl[0] if tl else {}
     try: dk = os.statvfs('/'); disk = [(dk.f_blocks - dk.f_bfree) * dk.f_frsize, dk.f_blocks * dk.f_frsize]
     except OSError: disk = [0, 0]
@@ -4791,6 +5231,15 @@ html[dir=rtl] .tbl td.num{text-align:right}
 .note{display:flex;gap:12px;align-items:flex-start;padding:12px 16px;border-radius:12px;border:1px solid var(--bd);background:var(--card);font-size:12.5px;color:var(--mu)}
 .note b{color:var(--tx)}.note svg{margin-top:2px}
 code{font:.92em ui-monospace,Menlo,Consolas,monospace;padding:1px 6px;border-radius:5px;background:var(--track);direction:ltr;unicode-bidi:isolate}
+.ways{display:grid;gap:8px}
+.way{display:grid;grid-template-columns:auto minmax(0,1fr) auto 210px 130px;align-items:center;gap:14px;padding:11px 14px;border:1px solid var(--bd);border-radius:13px;background:var(--card2)}
+.way.on{border-color:var(--g2)}
+.way .wn{display:flex;flex-direction:column;min-width:0;line-height:1.7}.way .wn b{font-size:13.5px}
+.way .wm{display:grid;grid-template-columns:52px minmax(0,1fr) 74px;align-items:center;gap:10px;font-size:12px}.way .wm .meter{margin:0}.way .wm>.mu{grid-column:1/-1}
+.way .wm>.num:last-child{text-align:end}
+.way .wa{justify-self:end;white-space:nowrap}
+.wf{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px 18px;margin-top:14px}.wf .row{align-items:center;gap:12px}
+.wmv{margin-top:12px;border-top:1px solid var(--bd)}
 .mgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;grid-auto-flow:dense}
 .mbox{border:1px solid var(--bd);border-radius:13px;padding:14px;display:flex;flex-direction:column;gap:9px;min-width:0;background:var(--card2)}
 .mbox.wide{grid-column:span 2}.mbox.full{grid-column:1/-1}
@@ -4946,6 +5395,7 @@ body.trkh .tbl th:nth-child(n+4),body.trkh #trStats,body.trkh #trDays{display:no
 .st-val,.lat-val{font-size:21px}.beacon{width:36px;height:36px}.hstat{gap:12px}
 .map{grid-template-columns:minmax(0,1fr);min-height:0;gap:26px}.hub{grid-column:1;display:flex;align-items:center;gap:11px;text-align:start}.hub-ic{margin:0;width:40px;height:40px}.peers{grid-column:1;padding-inline-start:34px}
 .big{font-size:23px}.pair>div+div{padding-inline-start:15px}#cBw{height:230px}
+.way{grid-template-columns:auto minmax(0,1fr) auto;gap:8px 12px}.way .wm{grid-column:1/-1}.way .wa{grid-column:1/-1;justify-self:stretch;justify-content:center;text-align:center}
 .mgrid,.sm-sshgrid,.sm-fields,.sm-fields2,.sm-advbar,.row3,.presets{grid-template-columns:minmax(0,1fr)}.mbox.wide,.mbox.full,.row3>:last-child{grid-column:auto}
 .info{grid-template-columns:auto minmax(0,1fr)}.key{display:none}.grid4{gap:10px}.stat .v{font-size:19px}
 }
@@ -5167,6 +5617,15 @@ html[dir=rtl] .tbl td.num{text-align:right}
 .note{display:flex;gap:12px;align-items:flex-start;padding:12px 16px;border-radius:12px;border:1px solid var(--bd);background:var(--card);font-size:12.5px;color:var(--mu)}
 .note b{color:var(--tx)}.note svg{margin-top:2px}
 code{font:.92em ui-monospace,Menlo,Consolas,monospace;padding:1px 6px;border-radius:5px;background:var(--track);direction:ltr;unicode-bidi:isolate}
+.ways{display:grid;gap:8px}
+.way{display:grid;grid-template-columns:auto minmax(0,1fr) auto 210px 130px;align-items:center;gap:14px;padding:11px 14px;border:1px solid var(--bd);border-radius:13px;background:var(--card2)}
+.way.on{border-color:var(--g2)}
+.way .wn{display:flex;flex-direction:column;min-width:0;line-height:1.7}.way .wn b{font-size:13.5px}
+.way .wm{display:grid;grid-template-columns:52px minmax(0,1fr) 74px;align-items:center;gap:10px;font-size:12px}.way .wm .meter{margin:0}.way .wm>.mu{grid-column:1/-1}
+.way .wm>.num:last-child{text-align:end}
+.way .wa{justify-self:end;white-space:nowrap}
+.wf{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px 18px;margin-top:14px}.wf .row{align-items:center;gap:12px}
+.wmv{margin-top:12px;border-top:1px solid var(--bd)}
 .mgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;grid-auto-flow:dense}
 .mbox{border:1px solid var(--bd);border-radius:13px;padding:14px;display:flex;flex-direction:column;gap:9px;min-width:0;background:var(--card2)}
 .mbox.wide{grid-column:span 2}.mbox.full{grid-column:1/-1}
@@ -5322,6 +5781,7 @@ body.trkh .tbl th:nth-child(n+4),body.trkh #trStats,body.trkh #trDays{display:no
 .st-val,.lat-val{font-size:21px}.beacon{width:36px;height:36px}.hstat{gap:12px}
 .map{grid-template-columns:minmax(0,1fr);min-height:0;gap:26px}.hub{grid-column:1;display:flex;align-items:center;gap:11px;text-align:start}.hub-ic{margin:0;width:40px;height:40px}.peers{grid-column:1;padding-inline-start:34px}
 .big{font-size:23px}.pair>div+div{padding-inline-start:15px}#cBw{height:230px}
+.way{grid-template-columns:auto minmax(0,1fr) auto;gap:8px 12px}.way .wm{grid-column:1/-1}.way .wa{grid-column:1/-1;justify-self:stretch;justify-content:center;text-align:center}
 .mgrid,.sm-sshgrid,.sm-fields,.sm-fields2,.sm-advbar,.row3,.presets{grid-template-columns:minmax(0,1fr)}.mbox.wide,.mbox.full,.row3>:last-child{grid-column:auto}
 .info{grid-template-columns:auto minmax(0,1fr)}.key{display:none}.grid4{gap:10px}.stat .v{font-size:19px}
 }
@@ -5465,6 +5925,7 @@ body.trkh .tbl th:nth-child(n+4),body.trkh #trStats,body.trkh #trDays{display:no
     <div class="ch"><h2 id="tHead">مشخصات تانل</h2><span class="chip hl" id="tRole"></span></div>
     <dl class="info" id="tInfo"></dl>
    </div>
+   <div class="card" id="pathBox" hidden></div>
    <div class="card">
     <div class="ch"><h2>ویرایش تانل</h2></div>
     <div class="mgrid">
@@ -5583,6 +6044,7 @@ body.trkh .tbl th:nth-child(n+4),body.trkh #trStats,body.trkh #trDays{display:no
      </div>
      <dl class="info" id="spTInfo"></dl>
     </div>
+    <div class="card" id="spPathBox" hidden></div>
 
     <div class="card">
      <div class="ch"><h2>تنظیمات و کنترل تانل اسپوف</h2></div>
@@ -5954,7 +6416,7 @@ const keep={get:(k,d)=>{try{return localStorage.getItem(k)??d}catch(e){return d}
 
 /* ---------- language: every text is written in Persian; English comes from one list ---------- */
 const LANG=keep.get('ot-lang','fa')=='en'?'en':'fa',FA=LANG=='fa',LOC=FA?'fa-IR':'en-GB';
-const EN={"t":{"جمع کردن منو":"Collapse the menu","نمای کلی":"Overview","تانل":"Tunnel","سیستم":"System","روشن یا تیره":"Light or dark","زبان / Language":"Language","خروج از پنل":"Sign out","جستجو در بخش‌ها و تانل‌ها":"Search pages and tunnels","جستجو":"Search","خواندن دوباره‌ی همه چیز":"Read everything again","بروزرسانی":"Refresh","وضعیت تانل":"Tunnel status","در حال بررسی":"Checking","پینگ":"Latency","در انتظار":"Waiting","پایداری ۲۴ ساعت":"Uptime, 24 h","هنوز تانلی روی این سرور نیست":"No tunnel on this server yet","با وارد کردن IP و رمز سرور مقابل، تانل روی هر دو سرور با هم ساخته می‌شود.":"Enter the IP and password of the other server and the tunnel is set up on both at once.","ساخت اولین تانل":"Create the first tunnel","ترافیک زنده":"Live traffic","دانلود کاربران":"User download","آپلود کاربران":"User upload","کل جابه‌جا شده:":"Total transferred:","کاربران آنلاین":"Users online","کاربر آنلاین":"Users online","IP یکتا":"Unique IPs","اتصال باز:":"Open connections:","اوج ۲۴ ساعت:":"Peak, 24 h:","سرعت تانل در طول زمان":"Tunnel speed over time","سرعت واقعی کاربران روی همه‌ی تانل‌ها":"Real speed of the users on all tunnels","دانلود":"Download","آپلود":"Upload","زنده":"Live","سلامت سرور":"Server health","نوسان پینگ":"Latency over time","آخرین رویدادها":"Latest events","همه":"All","دانلود کاربران امروز":"User download today","۷ روز اخیر":"Last 7 days","کل مصرف":"Total usage","کاربران فعال الان (IP یکتا)":"Active users now (unique IPs)","مصرف ۱۴ روز اخیر":"Usage of the last 14 days","مصرف هر پورت (اینباند)":"Usage per port (inbound)","صفر کردن آمار":"Reset statistics","پورت":"Port","کاربران (IP)":"Users (IP)","امروز ↓":"Today ↓","امروز ↑":"Today ↑","۷ روز":"7 days","کل":"Total","سهم مصرف":"Share","«کاربران» یعنی تعداد IP یکتای وصل‌شده. این اعداد":"\"Users\" is the number of unique connected IPs. These numbers are the","ترافیک واقعی کاربران":"real traffic of the users","روی هر پورت است؛ همان عددی که پنل x-ui نشان می‌دهد.":"on every port, the same as in the x-ui panel.","تانل‌های استاندارد این سرور":"Standard tunnels of this server","روی هر تانل بزنید تا تنظیماتش باز شود":"Select a tunnel to open its settings","ساخت تانل جدید":"New tunnel","افزودن تانل جدید":"Add a tunnel","ابتدا روی سرور ایران بسازید، سپس کد را روی سرور خارج وارد کنید":"Create it on the Iran server first, then enter the code on the server abroad","انصراف":"Cancel","سرور ایران":"Iran server","کاربران به این سرور وصل می‌شوند":"Users connect to this server","سرور خارج":"Server abroad","با کد اتصال به سرور ایران وصل می‌شود":"Joins the Iran server with the connection code","تنظیمات سرور ایران":"Iran server settings","نام تانل":"Tunnel name","مثلاً germany1":"e.g. germany1","برای شناختن تانل در داشبورد":"To recognise it on the dashboard","روش تانل":"Method","WSS (پیشنهادی)":"WSS (recommended)","WSS (پیشنهادی): WebSocket+TLS پایدار و پرسرعت؛ سازگار با اینترنت ایران":"WSS (recommended): WebSocket + TLS, stable and fast, works well in Iran","WSS (پیشنهادی): WebSocket+TLS با سوکت‌های موازی پرسرعت؛ سازگار با اینترنت ایران":"WSS (recommended): WebSocket + TLS with parallel sockets, works well in Iran","Stealth Pro+: ضد Active Probing کامل (Double-Nginx + Let's Encrypt TLS 1.3 + سایت پوششی)":"Stealth Pro+: resists active probing (double Nginx, Let's Encrypt TLS 1.3, cover site)","TLS: TCP+TLS مستقیم با سوکت‌های موازی و کمترین تاخیر":"TLS: direct TCP + TLS with parallel sockets, lowest latency","QUIC: روی UDP با گواهی معتبر؛ مناسب خطوط پرنوسان":"QUIC: over UDP with a valid certificate, for unsteady lines","KCP: روی UDP برای خطوط با پکت‌لاس شدید":"KCP: over UDP, for lines with heavy packet loss","حالت سرعت":"Speed profile","Advanced پیش‌فرض برای حداکثر سرعت":"Advanced is the default, for top speed","پورت تانل":"Tunnel port","۴۴۳ طبیعی‌ترین پورت است":"443 looks the most ordinary","پورت‌های سرویس (با کاما)":"Service ports (with commas)","پورت اینباندهای x-ui روی سرور خارج":"Ports of the x-ui inbounds on the server abroad","دامنه شما (A-Record متصل به ایران)":"Your domain (A record to the Iran server)","برای گواهی Let's Encrypt دامنه را به IP ایران وصل کنید":"For Let's Encrypt, point the domain to the IP of the Iran server","نوع گواهی SSL":"Certificate","خودامضا":"Self-signed","در حالت Stealth گواهی Let's Encrypt الزامی است":"Stealth needs a Let's Encrypt certificate","سایت پوششی Fallback (اختیاری)":"Cover site (optional)","خالی = سایت شرکتی آماده":"Empty = ready-made company site","در Stealth روی پورت ۴۴۳ نمایش داده می‌شود":"Shown on port 443 in Stealth","انتقال UDP هم انجام شود":"Forward UDP as well","فقط برای Hysteria / TUIC / WireGuard":"Only for Hysteria / TUIC / WireGuard","ساخت تانل":"Create tunnel","اتصال سرور خارج":"Connect the server abroad","نام تانل (اختیاری)":"Tunnel name (optional)","خالی = همان نام سرور ایران":"Empty = same as on the Iran server","خالی = همان نام ایران":"Empty = same as on the Iran server","IP سرور ایران":"IP of the Iran server","کد اتصال (از پنل سرور ایران)":"Connection code (from the Iran panel)","اتصال":"Connect","مشخصات تانل":"Tunnel details","ویرایش تانل":"Edit tunnel","کنترل تانل":"Control","ری‌استارت":"Restart","توقف":"Stop","شروع":"Start","توقف موقت است و با «شروع» دوباره وصل می‌شود.":"Stopping is temporary; \"Start\" connects it again.","ذخیره":"Save","فقط برای نمایش است؛ اتصال تغییری نمی‌کند.":"Only the displayed name; the connection stays as it is.","روی سرور مقابل هم همین را بزنید.":"Set the same on the other server.","مالتی‌پلکسینگ (TCP Mux)":"Multiplexing (TCP Mux)","روشن":"On","خاموش (موازی)":"Off (parallel)","روی":"Set it on","هر دو سرور":"both servers","یکسان تنظیم کنید.":"the same way.","پورت‌های تانل":"Tunnel ports","مثلاً 2053":"e.g. 2053","+ افزودن":"Add","پورت را روی":"Add or remove a port on","اضافه یا حذف کنید.":"","سرور در خارج":"servers abroad","TLS · سریع":"TLS · fast","جابه‌جایی سریع بین TLS و WSS روی سرور خارج.":"Switch quickly between TLS and WSS on the server abroad.","اتصال مجدد با کد جدید":"Reconnect with a new code","کد اتصال از سرور ایران":"Connection code of the Iran server","کد اتصال (برای سرور خارج)":"Connection code (for the server abroad)","کپی کد":"Copy code","تست امنیت":"Security test","همین کد را روی ۲ یا چند سرور خارج بزنید تا Failover ضد اکسس فعال شود.":"Use the same code on two or more servers abroad for failover.","قفل IP ضد پروب (IP Lock)":"IP lock against probing","وضعیت: باز":"Status: open","مثلاً 1.2.3.4,5.6.7.8":"e.g. 1.2.3.4,5.6.7.8","قفل خودکار":"Lock automatically","ثبت دستی":"Set by hand","باز کردن":"Unlock","حذف تانل":"Delete tunnel","فقط همین تانل حذف می‌شود؛ تانل‌های دیگر و آمار مصرف باقی می‌مانند.":"Only this tunnel is deleted; other tunnels and the statistics stay.","حذف این تانل":"Delete this tunnel","در حال اجرا…":"Running…","در حال اجرا":"Running","بستن":"Close","کپی کد اتصال":"Copy connection code","تانل اسپوف":"Spoof tunnel","عبور ترافیک با بسته‌های FakeTCP، ICMP یا UDP روی هسته‌ی QUIC، و سپر ضد DPI":"Traffic in FakeTCP, ICMP or UDP packets on a QUIC core, and a shield against DPI","تانل فعال":"Active tunnels","سپر DPI":"DPI shield","خاموش":"Off","بسته‌ی جعلی و تکه‌شده":"Fake / split packets","تانل‌های اسپوف":"Spoof tunnels","سپر ضد DPI":"Anti-DPI shield","تست و عیب‌یابی":"Tests","تانل‌های اسپوف این سرور":"Spoof tunnels of this server","بدون نیاز به دامنه یا SSL · عبور ترافیک با هدر جعلی TCP / ICMP":"No domain or certificate needed · traffic with fake TCP / ICMP headers","ساخت تانل اسپوف جدید":"New spoof tunnel","ابتدا روی ایران بسازید، سپس کد را روی خارج وارد کنید":"Create it in Iran first, then enter the code abroad","سرور ایران (اسپوف)":"Iran server (spoof)","ساخت تانل Raw Socket با FakeTCP / ICMP":"Create a raw socket tunnel with FakeTCP / ICMP","سرور خارج (اسپوف)":"Server abroad (spoof)","اتصال مستقیم با کد اسپوف دریافتی از ایران":"Connect with the spoof code from Iran","پیکربندی تانل اسپوف (ایران)":"Spoof tunnel settings (Iran)","نام تانل اسپوف":"Name of the spoof tunnel","مثلاً spoof-de1":"e.g. spoof-de1","حالت جعل پکت":"Packet type","رمزنگاری Raw":"Raw cipher","احراز هویت":"Authentication","کلید امنیتی اختصاصی":"Own security key","خالی = تولید خودکار":"Empty = generated","UDP اینباند":"Inbound UDP","فوروارد UDP":"Forward UDP","ساخت تانل اسپوف":"Create spoof tunnel","اتصال سرور خارج به تانل اسپوف":"Connect the server abroad to the spoof tunnel","کد اتصال اسپوف":"Spoof connection code","مدیریت تانل اسپوف":"Spoof tunnel","تنظیمات و کنترل تانل اسپوف":"Settings and control","کنترل سرویس‌ها":"Services","تغییر نام تانل":"Rename","پورت‌های سرویس":"Service ports","ویرایش زنده موتور Raw":"Raw engine","حالت جعل":"Packet type","رمزنگاری":"Cipher","اعمال تغییرات":"Apply","چرخش کلید":"New key","قفل IP کرنلی":"IP lock in the kernel","IP سرور خارج":"IP of the server abroad","ثبت":"Set","باز":"Unlock","کپی کد اسپوف":"Copy spoof code","اتصال مجدد سرور خارج":"Reconnect the server abroad","اتصال مجدد":"Reconnect","کد اتصال اسپوف جدید":"New spoof connection code","لاگ زنده تانل اسپوف":"Live log of the spoof tunnel","حذف تانل اسپوف":"Delete spoof tunnel","فقط همین تانل اسپوف و سرویس udp2raw آن حذف می‌شود.":"Only this spoof tunnel and its udp2raw service are deleted.","حذف این تانل اسپوف":"Delete this spoof tunnel","سپر ضد DPI (NFQUEUE) فقط روی ۵ بسته اول هر اتصال خروجی TLS/WSS/Stealth عمل می‌کند و با":"The shield works only on the first 5 packets of every outgoing TLS/WSS/Stealth connection; with","کاملاً ایمن است.":"it can never block traffic.","تنظیمات سپر اسپوف ضد DPI":"Anti-DPI shield settings","مدت فعالیت: —":"Uptime: —","ایرانسل / همراه اول":"Irancell / Hamrah-e Aval","ترکیبی · aparat.com · TTL=4":"Combined · aparat.com · TTL=4","مخابرات / ADSL":"TCI / ADSL","ترکیبی · shaparak.ir · TTL=3":"Combined · shaparak.ir · TTL=3","فقط Fragment":"Fragment only","تکه‌تکه کردن SNI بدون بسته جعلی":"Splits the SNI, no fake packet","Fake TTL خالص":"Fake TTL only","بسته جعلی digikala.com · TTL=5":"Fake packet digikala.com · TTL=5","حالت عملکرد":"Mode","ترکیبی":"Combined","دامنه سفید جعلی (SNI)":"Fake allowed domain (SNI)","TTL بسته جعلی":"TTL of the fake packet","BadSum فعال":"BadSum on","پورت‌های تحت پوشش":"Covered ports","عملیات":"Action","فعال‌سازی":"Turn on","جدول زنده قوانین Netfilter (NFQUEUE #200)":"Netfilter rules, live (NFQUEUE #200)","بسته‌ها":"Packets","حجم":"Size","حالت صف":"Queue","وضعیت":"Status","لاگ سرویس DPI Spoof":"Log of the shield","تازه کردن":"Refresh","عیب‌یابی ۵ مرحله‌ای اسپوف":"Spoof check in 5 steps","بررسی کامل":"Checks","، موتور":", the engine","، تانل‌های اسپوف و سرویس":", the spoof tunnels and the service","اجرای عیب‌یابی ۵ مرحله‌ای":"Run the 5 steps","تست زنده تزریق پکت":"Live packet injection test","ارسال بسته TLS واقعی و بررسی شمارنده‌های تزریق کرنل.":"Sends a real TLS packet and reads the injection counters of the kernel.","اجرای تست تزریق زنده":"Run the injection test","خروجی تست":"Test output","پاک کردن":"Clear","یکی از تست‌های بالا را اجرا کنید…":"Run one of the tests above…","استقرار خودکار و تانل هوشمند":"Automatic setup","اتصال هم‌زمان سرور ایران و خارج با یک کلیک — بدون نیاز به کپی دستی کد":"Both servers at once with one click, no code to copy","نصب دوطرفه (SSH)":"Both servers (SSH)","آنالیز هوشمند مسیر":"Route analysis","۱. اتصال سرور ایران و خارج":"1. The two servers","آماده تست SSH":"Ready to test SSH","همین سرور = ایران":"This server = Iran","همین سرور = خارج":"This server = abroad","همین سرور":"This server","اتصال با SSH":"Over SSH","پورت SSH":"SSH port","کاربر SSH":"SSH user","رمز root سرور خارج":"Root password of the server abroad","رمز root سرور ایران":"Root password of the Iran server","رمز عبور SSH سرور مقابل":"SSH password of the other server","تست SSH":"Test SSH","برای اطمینان از دسترسی، روی «تست SSH» بزنید":"Use \"Test SSH\" to check the access","رمز SSH فقط در RAM مصرف و بلافاصله پاک می‌شود":"The password is only kept in memory and then erased","۲. نوع و تنظیمات تانل":"2. Tunnel type and settings","انتخاب خودکار بهترین پورت آزاد، حالت سرعت و امنیت دوطرفه":"Picks the best free port, speed profile and security on both sides","هوشمند":"Automatic","اسپوف":"Spoof","حالت هوشمند: مسیر ایران↔خارج را زنده تست کرده و بهترین تانل پاسخگو را خودکار روی هر دو سرور نصب می‌کند":"Automatic: tests the route and installs the tunnel that works best on both servers","حالت هوشمند: مسیر ایران↔خارج را زنده تست کرده و بهترین تانل را خودکار روی هر دو سرور نصب می‌کند":"Automatic: tests the route and installs the tunnel that works best on both servers","اسپوف: تانل Raw Socket روی هسته پرسرعت QUIC (بدون نیاز به دامنه) روی هر دو سرور":"Spoof: raw socket tunnel on a fast QUIC core, no domain needed","تانل اسپوف FakeTCP (udp2raw + QUIC) بدون نیاز به دامنه روی هر دو سرور":"FakeTCP spoof tunnel (udp2raw + QUIC), no domain needed","تانل اسپوف ICMP (مخفی داخل پینگ) روی هر دو سرور":"ICMP spoof tunnel, hidden inside pings","تانل WSS (WebSocket + TLS) با سوکت‌های موازی پرسرعت + سپر ضد DPI روی خارج":"WSS tunnel (WebSocket + TLS) with parallel sockets and the shield abroad","تانل Stealth Pro+ (Double-Nginx TLS 1.3 + Let's Encrypt) — نیازمند دامنه متصل به IP ایران":"Stealth Pro+ tunnel (double Nginx TLS 1.3 + Let's Encrypt); needs a domain on the Iran IP","تانل TLS مستقیم با سوکت‌های موازی و کمترین پینگ + سپر ضد DPI روی خارج":"Direct TLS tunnel with parallel sockets, lowest latency, and the shield abroad","اتصال SSH به سرور خارج و پیکربندی هم‌زمان هر دو سرور":"SSH to the server abroad; both are set up together","اتصال SSH به سرور ایران و پیکربندی هم‌زمان هر دو سرور":"SSH to the Iran server; both are set up together","پورت‌های سرویس (اینباند x-ui)":"Service ports (x-ui inbounds)","مثلاً 2022,2053":"e.g. 2022,2053","پورت تانل روی ایران":"Tunnel port in Iran","auto یا 443":"auto or 443","خالی = خودکار":"Empty = automatic","دامنه متصل به ایران (اختیاری)":"Domain on the Iran IP (optional)","فقط برای Stealth یا SSL":"Only for Stealth or SSL","سپر ضد DPI روی خارج":"Anti-DPI shield abroad","قفل IP کرنلی ضد اتک روی ایران":"IP lock in Iran","راهنمای سریع فیلدها":"Help","راهنمای سریع":"Help","پورت‌های سرویس:":"Service ports:","شماره پورت اینباندهای Xray/3x-ui سرور خارج (مثل":"ports of the Xray/3x-ui inbounds abroad (e.g.","پورت تانل:":"Tunnel port:","بگذارید تا بهترین پورت آزاد انتخاب شود.":"lets the best free port be picked.","شروع تانل خودکار روی هر دو سرور":"Set up both servers","آنالیز زنده مسیر ایران ⇄ خارج":"Live analysis of the route","استاندارد":"Standard","ایران":"Iran","خارج":"Abroad","آی‌پی سرور ایران":"IP of the Iran server","آی‌پی سرور خارج":"IP of the server abroad","دامنه (اختیاری)":"Domain (optional)","خالی = بدون دامنه":"Empty = no domain","آنالیز مسیر":"Analyse","در حال آنالیز…":"Analysing…","پیشنهاد برتر":"Best choice","پکت‌لاس":"Packet loss","نوسان":"Jitter","پورت‌های سرویس (x-ui)":"Service ports (x-ui)","سپر ضد DPI خودکار":"Anti-DPI shield","کد اتصال ساخته‌شده در سرور ایران":"Connection code made on the Iran server","آماده اجرا":"Ready","ساخت روی همین سرور":"Create on this server","رتبه‌بندی ۶ روش تانل":"Ranking of the methods","برای تغییر کلیک کنید":"Select one to change","ورود به مدیریت تانل ←":"Open the tunnel","لاگ تانل":"Tunnel log","رویدادهای اتصال":"Connection events","فعالیت پنل":"Panel activity","هشدارها":"Warnings","خطاها":"Errors","جستجو در لاگ…":"Search the log…","خودکار":"Automatic","زمان":"Time","نتیجه":"Result","جزئیات":"Details","رنگ پنل":"Colours","فارسی":"فارسی","تغییر رمز پنل":"Panel password","رمز فعلی":"Current password","رمز جدید (حداقل ۸ کاراکتر)":"New password (8 characters or more)","ذخیره رمز":"Save password","اطلاعات پنل":"About the panel","کانال پشتیبانی":"Support channel","آپدیت هسته و پنل":"Update","آخرین نسخه اسکریپت و پنل از گیت‌هاب دریافت می‌شود. تانل‌ها قطع نمی‌شوند.":"Gets the newest script and panel from GitHub. Tunnels stay connected.","آپدیت اسکریپت و پنل":"Update script and panel","نمایش سرعت و پینگ (Fake Speed)":"Displayed speed and latency (Fake Speed)","ضریب افزایش سرعت نمایشی (1 تا 20x)":"Speed factor (1 to 20x)","حداقل سرعت پایه نمایشی (Mbps)":"Lowest displayed speed (Mbps)","ضریب پینگ نمایشی (0.15 تا 1.0)":"Latency factor (0.15 to 1.0)","فقط نمایش داشبورد تغییر می‌کند؛ آمار مصرف واقعی پورت‌ها دست‌نخورده می‌ماند.":"Only the live display changes; the real usage of the ports stays as it is.","ذخیره تنظیمات نمایش":"Save display settings","تأیید":"Confirm","جستجوی سریع بخش‌ها، تانل‌ها و دستورات…":"Search pages, tunnels and commands…","طلایی":"Gold","آبی":"Blue","سبز":"Green","قرمز":"Red","بنفش":"Violet","داشبورد":"Dashboard","نمای زنده‌ی سرورها و سرعت":"Servers and speed, live","مصرف پورت‌ها":"Port usage","مصرف هر اینباند، روز به روز":"Usage of every inbound, day by day","مصرف":"Usage","تانل‌ها":"Tunnels","WSS، TLS، Stealth، QUIC و KCP":"WSS, TLS, Stealth, QUIC and KCP","FakeTCP، ICMP، UDP و سپر ضد DPI":"FakeTCP, ICMP, UDP and the anti-DPI shield","نصب خودکار":"Automatic setup","ساخت تانل روی هر دو سرور و تست مسیر":"Both servers at once, and a route test","نصب":"Setup","لاگ‌ها":"Logs","لاگ تانل، قطع و وصل‌ها و فعالیت پنل":"Tunnel log, connection events and panel activity","لاگ":"Logs","تنظیمات":"Settings","رنگ، زبان، رمز و آپدیت":"Colours, language, password and updates","چیزی پیدا نشد":"Nothing found","در حال بروزرسانی":"Refreshing","همین الان":"just now","مطمئن هستید؟":"Are you sure?","بله، حذف شود":"Yes, delete","هنوز داده‌ای جمع نشده":"No data yet","اوج":"Peak","پینگ جواب نمی‌دهد":"No answer to pings","وصل شد":"Connected","قطع شد":"Disconnected","پایش شروع شد":"Monitoring started","رویدادی ثبت نشده":"No events yet","در حال اتصال":"Connecting","در حال اتصال…":"Connecting…","نمایش کمتر":"Show fewer","همه‌ی تانل‌ها":"All tunnels","پایدار":"Healthy","نیمه‌وصل":"Partly up","تانل وصل":"tunnels up","تانل به ایران":"tunnels to Iran","بدون جواب":"No answer","عالی":"Good","متوسط":"Fair","بالا":"High","هنوز تانلی ساخته نشده":"No tunnel yet","اتصال‌های باز":"Open connections","از سمت سرور ایران":"From the Iran server","ترافیک سرویس تانل؛ iptables روی این سرور در دسترس نیست":"Traffic of the tunnel service; iptables is not available here","ترافیک کل کارت شبکه":"Traffic of the whole network card","پردازنده":"CPU","حافظه":"Memory","دیسک":"Disk","بار سیستم":"Load","پنل جواب نمی‌دهد":"The panel does not answer","ارتباط با پنل قطع شد":"Lost the connection to the panel","آپلود:":"Upload:","دانلود:":"Download:","هنوز ترافیکی ثبت نشده":"No traffic recorded yet","اتصال‌های فعال":"Active connections","پورتی تعریف نشده":"No port defined","آمار دقیق مصرف هر پورت روی":"The exact usage of every port is kept on the","پنل سرور ایران":"panel of the Iran server","ثبت می‌شود. اینجا اتصال‌های باز هر پورت دیده می‌شود.":". Here you see the open connections of every port.","همه آمار مصرف پورت‌ها صفر می‌شود و قابل برگشت نیست.":"The usage of all ports is set to zero. This cannot be undone.","صفر کردن آمار؟":"Reset the statistics?","بله، صفر شود":"Yes, reset","در حالت Stealth فقط گواهی معتبر Let's Encrypt مجاز است":"Stealth only allows a Let's Encrypt certificate","نصب نشده":"none","کاربر":"User","پورت پنل":"Panel port","نسخه":"Version","نام":"Name","روش":"Method","پورت‌های اینباند":"Inbound ports","دامنه / SNI":"Domain / SNI","گواهی SSL":"Certificate","سرورهای خارج متصل":"Connected servers abroad","فعال":"On","غیرفعال":"Off","متصل":"Connected","متصل و پایدار":"Connected","موتور Raw":"Raw engine","پینگ / کاربران":"Latency / users","تانل جدید":"New tunnel","اتصال به یک سرور دیگر":"Connect another server","وضعیت:":"Status:","حذف":"Remove","انجام شد":"Done","انجام نشد":"Failed","خطا در ارتباط با پنل":"Could not reach the panel","پورت نامعتبر است":"Invalid port","نام نامعتبر است":"Invalid name","IP و کد اتصال را وارد کنید":"Enter the IP and the connection code","کپی شد":"Copied","مسیر تانل فقط روی IP سرورهای خارج فعلی قفل شود؟":"Allow only the servers abroad that are connected now?","حداقل یک IP وارد کنید":"Enter at least one IP","مسیر تانل فقط برای IPهای واردشده باز باشد؟":"Allow only the IPs you entered?","قفل IP برداشته شود؟":"Remove the IP lock?","تانل ری‌استارت شود؟":"Restart the tunnel?","تانل متوقف شود؟ همه کاربران قطع می‌شوند.":"Stop the tunnel? All its users are disconnected.","تانل اسپوف ری‌استارت شود؟":"Restart the spoof tunnel?","تانل اسپوف متوقف شود؟":"Stop the spoof tunnel?","اسپوف فعال است":"Spoof is on","تانل اسپوف وصل نیست":"Spoof tunnel is not connected","هنوز تانل اسپوفی ندارید":"No spoof tunnel yet","قانون فعالی ثبت نشده":"No active rule","پروفایل انتخاب شد":"Profile selected","کلید امنیتی جدید ساخته شود؟":"Make a new security key?","چرخش کلید امنیتی؟":"New security key?","بله، بساز":"Yes, make it","تانل اسپوف دوباره وصل شود؟":"Reconnect the spoof tunnel?","پورت تانل اسپوف در کرنل فقط برای IP سرور خارج متصل باز بماند؟":"Keep the port open only for the connected server abroad?","پورت تانل اسپوف فقط برای IPهای واردشده باز باشد؟":"Keep the port open only for the IPs you entered?","قفل کرنل IP برداشته شود؟":"Remove the IP lock?","حذف تانل اسپوف؟":"Delete the spoof tunnel?","سپر DPI Spoof غیرفعال شود؟":"Turn the shield off?","در حال اجرای عیب‌یابی…":"Checking…","عیب‌یابی انجام شد":"Check finished","خطا در تست":"The test failed","در حال ارسال بسته آزمایشی TLS…":"Sending a TLS test packet…","تزریق پکت تأیید شد":"Injection confirmed","نتیجه را ببینید":"See the result","لاگی ثبت نشده":"No log yet","نام تانل را درست وارد کنید":"Enter a valid tunnel name","تانلی با این نام وجود دارد":"A tunnel with this name exists","پورت تانل نامعتبر است":"Invalid tunnel port","پورت‌های سرویس را درست وارد کنید":"Enter valid service ports","پورت‌های سرویس را وارد کنید":"Enter the service ports","کلید اختصاصی باید ۶ تا ۳۲ کاراکتر باشد":"The key must have 6 to 32 characters","IP سرور ایران و کد اسپوف را وارد کنید":"Enter the Iran IP and the spoof code","این سرور خارج به تانل اسپوف ایران وصل شود؟":"Connect this server to the spoof tunnel in Iran?","دامنه / SNI را وارد کنید":"Enter the domain / SNI","این سرور به سرور ایران وصل شود؟":"Connect this server to the Iran server?","اسکریپت و پنل آپدیت شود؟ تانل‌ها قطع نمی‌شوند.":"Update the script and the panel? Tunnels stay connected.","خطا":"Error","سپر DPI Spoof نیز فعال شد":"The shield was turned on too","سپر DPI فعال نشد":"The shield was not turned on","ورود به پنل":"Sign in","خروج":"Sign out","ری‌استارت تانل":"Tunnel restarted","توقف تانل":"Tunnel stopped","شروع تانل":"Tunnel started","تغییر حالت سرعت":"Speed profile","افزودن پورت":"Port added","حذف پورت":"Port removed","تغییر روش":"Method changed","تغییر رمز":"Password changed","ساخت تانل ایران":"Iran tunnel","آپدیت":"Update","تنظیم نمایش سرعت":"Displayed speed","قفل IP":"IP lock","تنظیم قفل IP":"IP lock set","تغییر TCP Mux":"TCP Mux changed","تنظیم سپر DPI":"Shield settings","تست اسپوف":"Spoof test","تست تزریق پکت":"Injection test","ویرایش موتور Raw":"Raw engine edited","چرخش کلید اسپوف":"New spoof key","آنالیز هوشمند":"Route analysis","نصب دوطرفه SSH":"Both servers over SSH","موفق":"OK","ناموفق":"failed","فعالیتی ثبت نشده":"No activity yet","موردی یافت نشد":"Nothing found","رمز جدید حداقل ۸ کاراکتر":"The new password needs 8 characters or more","آی‌پی سرور مقابل و رمز SSH را وارد کنید":"Enter the IP and the SSH password of the other server","SSH متصل":"SSH works","خطای SSH":"SSH error","اتصال SSH برقرار شد":"SSH connection works","اتصال SSH ناموفق":"SSH connection failed","آی‌پی هر دو سرور ایران و خارج را وارد کنید":"Enter the IPs of both servers","رمز SSH سرور مقابل را وارد کنید":"Enter the SSH password of the other server","برای Stealth Pro+ دامنه را وارد کنید":"Stealth Pro+ needs a domain","نام تانل نامعتبر است":"Invalid tunnel name","تأیید نصب خودکار هر دو سرور":"Set up both servers?","بله، شروع کن":"Yes, start","خطا در شروع نصب":"Could not start","تنظیمات برنده به نصب دوطرفه منتقل شد":"Settings copied to the setup of both servers","آی‌پی سرور خارج را وارد کنید":"Enter the IP of the server abroad","آی‌پی سرور ایران را وارد کنید":"Enter the IP of the Iran server","خطا در آنالیز":"Analysis failed","آنالیز هوشمند کامل شد":"Analysis finished","وضعیت مسیر:":"Route:","نیازمند دامنه/پینگ":"needs a domain / ping","برای تانل FakeTCP نیازی به سپر NFQUEUE نیست.":"FakeTCP does not need the shield.","ابتدا آنالیز هوشمند را اجرا کنید":"Run the analysis first","ابتدا دامنه متصل به IP ایران را وارد کنید":"Enter the domain of the Iran server first","کد اتصال دریافتی از ایران را وارد کنید":"Enter the connection code from Iran","بدون پاسخ":"no answer","یک عملیات دیگر در حال اجراست":"Another task is running","یک عملیات دیگر در حال اجراست؛ صبر کنید تمام شود":"Another task is running; wait until it is finished","ساخت تانل اسپوف سرور ایران":"Spoof tunnel on the Iran server","ساخت تانل سرور ایران":"Tunnel on the Iran server","آی‌پی سرور مقابل نامعتبر است":"Invalid IP of the other server","آی‌پی سرور مقابل نامعتبر است (مثلاً 91.107.x.x)":"Invalid IP of the other server (e.g. 91.107.x.x)","پورت، نام کاربری یا رمز SSH نامعتبر است":"Invalid SSH port, user or password","موتور deploy نصب نیست؛ یک بار over-tun panel-refresh بزنید":"The setup engine is missing; run over-tun panel-refresh once","موتور deploy نصب نیست؛ over-tun panel-refresh اجرا کنید":"The setup engine is missing; run over-tun panel-refresh","نقش سرور نامعتبر است":"Invalid server role","آی‌پی سرور ایران و خارج را درست وارد کنید":"Enter valid IPs for both servers","مشخصات SSH سرور مقابل را کامل وارد کنید":"Enter the SSH details of the other server","نوع تانل نامعتبر است":"Invalid tunnel type","پورت‌های سرویس (مثل 2022,2053) را درست وارد کنید":"Enter valid service ports (e.g. 2022,2053)","تانلی با این نام روی این سرور وجود دارد":"A tunnel with this name exists on this server","تانل خودکار دوطرفه (ایران + خارج با SSH)":"Setup of both servers (Iran + abroad over SSH)","هیچ پاسخ ICMP یا TCP از سرور مقابل دریافت نشد (احتمال فیلتر بودن IP یا فایروال بسته)":"No ICMP or TCP answer from the other server (its IP may be blocked, or a firewall is closed)","تانل اسپوف FakeTCP (udp2raw + QUIC)":"FakeTCP spoof tunnel (udp2raw + QUIC)","تانل اسپوف ICMP (udp2raw + QUIC)":"ICMP spoof tunnel (udp2raw + QUIC)","بدون دامنه":"no domain","ضد پکت‌لاس":"resists loss","پینگ ICMP روی این مسیر کاملاً باز است؛ گزینه طلایی برای دور زدن محدودیت شدید روی پورت‌های TCP.":"Pings pass on this route; a very good way around strict limits on TCP ports.","پینگ ICMP به سرور مقابل بسته است (100% Loss)؛ بنابراین تانل ICMP روی این مسیر جواب نمی‌دهد.":"Pings do not pass (100% loss), so an ICMP tunnel does not work here.","اسپوف ICMP":"ICMP spoof","پینگ باز":"ping open","پینگ بسته":"ping closed","دامنه وارد نشده؛ برای Stealth Pro+ نیاز به یک دامنه با رکورد A متصل به IP سرور ایران دارید.":"No domain given; Stealth Pro+ needs a domain with an A record to the Iran server.","پورت 80 روی سرور ایران توسط برنامه دیگری اشغال است؛ برای Let's Encrypt باید آزاد باشد.":"Port 80 on the Iran server is in use; Let's Encrypt needs it free.","ضد پروب A+":"resists probing","نیازمند دامنه":"needs a domain","پایدار، پرسرعت و سازگار با اکثر اینترنت‌های ایران بدون نیاز به دامنه":"Stable, fast and fits most connections in Iran, no domain needed","پایدار، پرسرعت و سازگار با اکثر اینترنت‌های ایران بدون نیاز به دامنه؛ همراه با سپر ضد DPI (Fake ClientHello + SNI Fragment) روی سرور خارج.":"Stable, fast and fits most connections in Iran, no domain needed; with the shield (Fake ClientHello + SNI fragment) on the server abroad.","پیشنهادی عمومی":"good for most","سازگار با ایران":"fits Iran","سپر DPI آماده":"shield ready","TLS مستقیم (کمترین پینگ)":"Direct TLS (lowest latency)","حذف کامل سربار WebSocket و کمترین تأخیر ممکن روی مسیرهای کاملاً تمیز و بدون پکت‌لاس.":"No WebSocket overhead; the lowest latency on clean routes without loss.","کمترین پینگ":"lowest latency","حداکثر سرعت":"top speed","بدون بایت 0x17":"no 0x17 byte","QUIC (مبتنی بر UDP)":"QUIC (over UDP)","مناسب خطوط پرنوسان با پکت‌لاس متوسط؛ فقط در صورتی استفاده کنید که ترافیک UDP بین دو سرور باز باشد.":"For unsteady lines with some loss; only when UDP passes between the two servers.","مبتنی بر UDP":"over UDP","ضد نوسان":"resists jitter","سرور مقابل به هیچ پکت Ping و TCP جواب نداد؛ از صحت IP و باز بودن فایروال مطمئن شوید.":"The other server answered neither ping nor TCP; check its IP and firewall.","الگوریتم BBR هنوز فعال نیست؛ هنگام ساخت تانل به‌صورت خودکار فعال می‌شود.":"BBR is not on yet; it is turned on when the tunnel is created.","ورودی نامعتبر است":"Invalid input","تانلی با این نام وجود دارد؛ نام دیگری انتخاب کنید":"A tunnel with this name exists; choose another name","حداکثر ۲۰ تانل":"20 tunnels at most","آمار مصرف صفر شد":"Statistics reset","رمز فعلی اشتباه است":"The current password is wrong","رمز جدید باید حداقل ۸ کاراکتر باشد":"The new password needs 8 characters or more","رمز پنل تغییر کرد":"Panel password changed","مقادیر نامعتبر است":"Invalid values","تنظیمات نمایش سرعت ذخیره شد":"Display settings saved","کاربرد:":"Use:","نام دلخواه برای شناسایی تانل در نقشه توپولوژی و لیست‌ها.":"any name, to recognise the tunnel on the map and in lists.","انتخاب روش:":"Method:","(پیشنهادی) سازگار و سریع؛":"(recommended) works well and is fast;","ضد پروب کامل با دامنه؛":"resists probing, needs a domain;","کمترین تأخیر.":"lowest latency.","حالت سرعت:":"Speed profile:","برای حداکثر سرعت و بافر کامل پیشنهاد می‌شود.":"is best for top speed.","پورت ارتباطی بین سرور ایران و خارج (مثل":"the port between the two servers (e.g.","یا":"or","شماره پورت اینباندهای Xray/3x-ui سرور خارج با کاما (مثل":"ports of the Xray/3x-ui inbounds abroad, with commas (e.g.","دامنه / SNI:":"Domain / SNI:","دامنه متصل به IP ایران برای گواهی Let's Encrypt.":"a domain on the Iran IP, for the Let's Encrypt certificate.","گواهی SSL:":"Certificate:","معتبر است و حساسیت DPI را کاهش می‌دهد.":"is valid and draws less attention from DPI.","سایت پوششی:":"Cover site:","در حالت Stealth روی پورت ۴۴۳ نمایش داده می‌شود.":"shown on port 443 in Stealth.","فوروارد UDP:":"Forward UDP:","فقط برای پروتکل‌های UDP مثل Hysteria2 و WireGuard.":"only for UDP protocols such as Hysteria2 and WireGuard.","نام تانل:":"Tunnel name:","خالی بگذارید تا همان نام سرور ایران ثبت شود.":"leave it empty to use the name from the Iran server.","IP ایران:":"Iran IP:","آی‌پی عمومی سرور ایران (مثل":"the public IP of the Iran server (e.g.","هم‌سطح با سرور ایران (":"the same as on the Iran server (",") انتخاب کنید.":").","کد اتصال:":"Connection code:","کد کپی‌شده از پنل سرور ایران را کامل اینجا پیست کنید.":"paste the whole code from the Iran panel.","کنترل:":"Control:","ری‌استارت، توقف موقت یا شروع مجدد سرویس تانل.":"restart, pause or start the tunnel service.","تغییر نام:":"Rename:","بدون قطع شدن کاربران، نام نمایشی تانل تغییر می‌کند.":"changes the displayed name, users stay connected.","تنظیم پروفایل کرنل و استخر اتصال برای کل سرور.":"kernel profile and connection pool for the whole server.","حتماً روی":"must be","هر دو سرور ایران و خارج یکسان":"the same on both servers","باشد.":".","پورت‌ها:":"Ports:","پورت‌های اینباند Xray را روی هر دو سرور اضافه یا حذف کنید.":"add or remove the Xray inbound ports on both servers.","روش تانل:":"Method:","اتصال مجدد:":"Reconnect:","اتصال تانل خارج با کد جدید سرور ایران.":"connect the server abroad with a new code from Iran.","برای وصل کردن سرور(های) خارج؛ روی چند سرور خارج برای Failover قابل استفاده است.":"connects servers abroad; the same code on several of them gives failover.","قفل IP:":"IP lock:","مسدود کردن تمام IPهای غیرمجاز در سطح کرنل / Nginx.":"blocks every other IP in the kernel or in Nginx.","سفید":"White","IP، نام کاربری و رمز SSH سرور مقابل را وارد کنید":"Enter the IP, user and SSH password of the other server","کلاینت openssh-client روی این سرور نصب نشد":"openssh-client could not be installed on this server"},"rx":[["(\\d+) دقیقه پیش","$1 min ago"],["(\\d+) ساعت پیش","$1 h ago"],["(\\d+) روز پیش","$1 d ago"],["(\\d+) کاربر","$1 users"],["(\\d+) اتصال","$1 connections"],["(\\d+) اتصال TCP","$1 TCP connections"],["(\\d+) پورت فعال","$1 active ports"],["از (.+)","since $1"],["(\\d+) تانل \\((.+)\\)","$1 tunnels ($2)"],["(\\d+) خارج متصل","$1 servers connected"],["تانل اسپوف «(.+)» حذف شود؟","Delete the spoof tunnel \"$1\"?"],["تانل اسپوف «(.+)» ساخته شود؟","Create the spoof tunnel \"$1\"?"],["تانل اسپوف «(.+)»","Spoof tunnel \"$1\""],["حذف تانل «(.+)»؟","Delete \"$1\"?"],["تانل «(.+)» حذف شود؟","Delete the tunnel \"$1\"?"],["تانل «(.+)» ساخته شود؟","Create the tunnel \"$1\"?"],["تانل «(.+)» دوباره وصل شود؟","Reconnect the tunnel \"$1\"?"],["تانل «(.+)»","Tunnel \"$1\""],["حالت سرعت همه تانل‌ها (.+) شود؟","Set the speed profile of all tunnels to $1?"],["مالتی‌پلکسینگ تانل(?: اسپوف)? «(.+)» (روشن|خاموش) شود؟","Multiplexing of \"$1\": $2?"],["روش تانل «(.+)» (.+) شود؟","Change the method of \"$1\" to $2?"],["پورت (\\d+) به تانل «(.+)» اضافه شود؟","Add port $1 to the tunnel \"$2\"?"],["پورت (\\d+) اضافه شود؟","Add port $1?"],["پورت (\\d+) حذف شود؟","Remove port $1?"],["حذف پورت (\\d+)؟","Remove port $1?"],["پورت (\\d+)","port $1"],["پورت 80: (.+)","Port 80: $1"],["آماده SSL","ready for SSL"],["اشغال","in use"],["پورت آزاد: :?(.+)","Free port $1"],["اینباند","inbound"],["IP همین سرور: (.+)","This server: $1"],["(\\d+) هسته · (.+)","$1 cores · $2"],["BBR (فعال|فعال‌سازی خودکار)","BBR $1"],["فعال‌سازی خودکار","turned on automatically"],["NFQUEUE (.+)","NFQUEUE $1"],["پشتیبانی می‌شود","supported"],["نامشخص","unknown"],["udp2raw نصب خودکار","udp2raw: installed when needed"],["udp2raw آماده","udp2raw ready"],["آماده","ready"],["فعال \\((.+)\\)","On ($1)"],["مدت فعالیت: (.+)","Uptime: $1"],["وضعیت:","Status:"],["قفل‌شده روی (.+)","locked to $1"],["قفل کرنل فعال روی (.+)","locked to $1"],["FRP: (فعال|خاموش) · Raw: (فعال|خاموش)","FRP: $1 · Raw: $2"],["(.+) · (\\d+) کاربر","$1 · $2 users"],["موتور Raw به (.+) تغییر یابد؟","Change the raw engine to $1?"],["سپر DPI Spoof با حالت (.+) فعال شود؟","Turn the shield on in mode $1?"],["تانل خودکار دوطرفه بین ایران \\((.+)\\) و خارج \\((.+)\\) با روش (.+) اجرا شود؟ \\(رمز SSH شما هیچ‌جا ذخیره نمی‌شود\\)","Set up a tunnel between Iran ($1) and $2 with $3? (Your SSH password is not saved anywhere.)"],["در حال تست اتصال SSH به (.+)…","Testing SSH to $1…"],["پیشنهاد سیستم: (.+)","Best choice: $1"],["پروفایل پیشنهادی: (.+)","Suggested profile: $1"],["ساخت «(.+)» روی پورت (\\d+)","Create \"$1\" on port $2"],["اتصال سرور خارج به (.+)","Connect this server to $1"],["روش «(.+)» انتخاب شد","\"$1\" selected"],["تأیید ساخت هوشمند تانل(?: اسپوف)? «(.+)»؟","Create the tunnel \"$1\"?"],["تأیید اتصال هوشمند به ایران \\((.+)\\)؟","Connect to the Iran server ($1)?"],["خطا در تست SSH: (.+)","SSH test failed: $1"],["مسیر پرنوسان/دارای پکت‌لاس \\((.+)% loss · پینگ (.+)ms · نوسان (.+)ms\\) — .+","Unsteady route ($1% loss · $2 ms · jitter $3 ms); a FakeTCP spoof tunnel is strongly advised"],["مسیر متوسط با کمی نوسان \\((.+)% loss · پینگ (.+)ms · نوسان (.+)ms\\)","Fair route with some jitter ($1% loss · $2 ms · jitter $3 ms)"],["مسیر سالم و باکیفیت \\(پکت‌لاس (.+)% · پینگ (.+)ms · نوسان (.+)ms\\)","Good route ($1% loss · $2 ms · jitter $3 ms)"],["شبیه‌سازی هدر TCP بدون نیاز به دامنه؛ .+ \\((.+) متناسب با (\\d+) هسته CPU\\)\\.","Looks like TCP, needs no domain; resists UDP limits, TCP throttling and loss ($1, chosen for $2 CPU cores)."],["دامنه (.+) به IP ایران متصل و پورت 80 آزاد است؛ .+","$1 points to the Iran server and port 80 is free; the strongest protection against probing, with double Nginx TLS 1.3 and a real cover site."],["رکورد A دامنه (.+) به IP ایران \\((.+)\\) اشاره ندارد \\(DNS فعلی: (.+)\\)\\.","The A record of $1 does not point to the Iran server $2 (now: $3)."],["یافت نشد","not found"],["رکورد A دامنه (.+) با IP سرور ایران \\((.+)\\) هم‌خوانی ندارد؛ .+","The A record of $1 does not match the Iran server ($2); correct it in your DNS for Stealth / Let's Encrypt."],["پورت تانل ایران \\((.+)\\) هنوز روی سرور ایران باز.+","The tunnel port ($1) is not open on the Iran server yet (FakeTCP does not answer normal TCP; create the Iran side first)."],["(.+) \\+ سپر DPI Spoof","$1 + DPI shield"],["(.+) \\((\\d+)/100\\)","$1 ($2/100)"],["اتصال SSH برقرار شد \\((.+) · (.+) هسته · (.+)\\)","SSH connection works ($1 · $2 cores · $3)"],["ورود با رمز روی سرور مقابل غیرفعال است .+ \\[(.*)\\]","The other server does not allow passwords (keys only): set PermitRootLogin yes and PasswordAuthentication yes there [$1]"],["خطای اجرای askpass روی این سرور: (.*)","askpass failed on this server: $1"],["احراز هویت SSH رد شد .+ \\[(.*)\\]","SSH refused the sign-in: wrong password, or root may not sign in with a password (PermitRootLogin yes) [$1]"],["پورت SSH \\((.+)\\) روی (.+) بسته است .+","SSH port $1 on $2 is closed (connection refused)"],["ارتباط با (.+) برقرار نشد .+","No answer from $1 (timeout or firewall)"],["خطای اتصال SSH: (.+)","SSH error: $1"],["کاربر «(.+)» دسترسی root ندارد \\((.+)\\).+","User \"$1\" has no root rights ($2). Sign in as root."]]};
+const EN={"t":{"جمع کردن منو":"Collapse the menu","نمای کلی":"Overview","تانل":"Tunnel","سیستم":"System","روشن یا تیره":"Light or dark","زبان / Language":"Language","خروج از پنل":"Sign out","جستجو در بخش‌ها و تانل‌ها":"Search pages and tunnels","جستجو":"Search","خواندن دوباره‌ی همه چیز":"Read everything again","بروزرسانی":"Refresh","وضعیت تانل":"Tunnel status","در حال بررسی":"Checking","پینگ":"Latency","در انتظار":"Waiting","پایداری ۲۴ ساعت":"Uptime, 24 h","هنوز تانلی روی این سرور نیست":"No tunnel on this server yet","با وارد کردن IP و رمز سرور مقابل، تانل روی هر دو سرور با هم ساخته می‌شود.":"Enter the IP and password of the other server and the tunnel is set up on both at once.","ساخت اولین تانل":"Create the first tunnel","ترافیک زنده":"Live traffic","دانلود کاربران":"User download","آپلود کاربران":"User upload","کل جابه‌جا شده:":"Total transferred:","کاربران آنلاین":"Users online","کاربر آنلاین":"Users online","IP یکتا":"Unique IPs","اتصال باز:":"Open connections:","اوج ۲۴ ساعت:":"Peak, 24 h:","سرعت تانل در طول زمان":"Tunnel speed over time","سرعت واقعی کاربران روی همه‌ی تانل‌ها":"Real speed of the users on all tunnels","دانلود":"Download","آپلود":"Upload","زنده":"Live","سلامت سرور":"Server health","نوسان پینگ":"Latency over time","آخرین رویدادها":"Latest events","همه":"All","دانلود کاربران امروز":"User download today","۷ روز اخیر":"Last 7 days","کل مصرف":"Total usage","کاربران فعال الان (IP یکتا)":"Active users now (unique IPs)","مصرف ۱۴ روز اخیر":"Usage of the last 14 days","مصرف هر پورت (اینباند)":"Usage per port (inbound)","صفر کردن آمار":"Reset statistics","پورت":"Port","کاربران (IP)":"Users (IP)","امروز ↓":"Today ↓","امروز ↑":"Today ↑","۷ روز":"7 days","کل":"Total","سهم مصرف":"Share","«کاربران» یعنی تعداد IP یکتای وصل‌شده. این اعداد":"\"Users\" is the number of unique connected IPs. These numbers are the","ترافیک واقعی کاربران":"real traffic of the users","روی هر پورت است؛ همان عددی که پنل x-ui نشان می‌دهد.":"on every port, the same as in the x-ui panel.","تانل‌های استاندارد این سرور":"Standard tunnels of this server","روی هر تانل بزنید تا تنظیماتش باز شود":"Select a tunnel to open its settings","ساخت تانل جدید":"New tunnel","افزودن تانل جدید":"Add a tunnel","ابتدا روی سرور ایران بسازید، سپس کد را روی سرور خارج وارد کنید":"Create it on the Iran server first, then enter the code on the server abroad","انصراف":"Cancel","سرور ایران":"Iran server","کاربران به این سرور وصل می‌شوند":"Users connect to this server","سرور خارج":"Server abroad","با کد اتصال به سرور ایران وصل می‌شود":"Joins the Iran server with the connection code","تنظیمات سرور ایران":"Iran server settings","نام تانل":"Tunnel name","مثلاً germany1":"e.g. germany1","برای شناختن تانل در داشبورد":"To recognise it on the dashboard","روش تانل":"Method","WSS (پیشنهادی)":"WSS (recommended)","WSS (پیشنهادی): WebSocket+TLS پایدار و پرسرعت؛ سازگار با اینترنت ایران":"WSS (recommended): WebSocket + TLS, stable and fast, works well in Iran","WSS (پیشنهادی): WebSocket+TLS با سوکت‌های موازی پرسرعت؛ سازگار با اینترنت ایران":"WSS (recommended): WebSocket + TLS with parallel sockets, works well in Iran","Stealth Pro+: ضد Active Probing کامل (Double-Nginx + Let's Encrypt TLS 1.3 + سایت پوششی)":"Stealth Pro+: resists active probing (double Nginx, Let's Encrypt TLS 1.3, cover site)","TLS: TCP+TLS مستقیم با سوکت‌های موازی و کمترین تاخیر":"TLS: direct TCP + TLS with parallel sockets, lowest latency","QUIC: روی UDP با گواهی معتبر؛ مناسب خطوط پرنوسان":"QUIC: over UDP with a valid certificate, for unsteady lines","KCP: روی UDP برای خطوط با پکت‌لاس شدید":"KCP: over UDP, for lines with heavy packet loss","حالت سرعت":"Speed profile","Advanced پیش‌فرض برای حداکثر سرعت":"Advanced is the default, for top speed","پورت تانل":"Tunnel port","۴۴۳ طبیعی‌ترین پورت است":"443 looks the most ordinary","پورت‌های سرویس (با کاما)":"Service ports (with commas)","پورت اینباندهای x-ui روی سرور خارج":"Ports of the x-ui inbounds on the server abroad","دامنه شما (A-Record متصل به ایران)":"Your domain (A record to the Iran server)","برای گواهی Let's Encrypt دامنه را به IP ایران وصل کنید":"For Let's Encrypt, point the domain to the IP of the Iran server","نوع گواهی SSL":"Certificate","خودامضا":"Self-signed","در حالت Stealth گواهی Let's Encrypt الزامی است":"Stealth needs a Let's Encrypt certificate","سایت پوششی Fallback (اختیاری)":"Cover site (optional)","خالی = سایت شرکتی آماده":"Empty = ready-made company site","در Stealth روی پورت ۴۴۳ نمایش داده می‌شود":"Shown on port 443 in Stealth","انتقال UDP هم انجام شود":"Forward UDP as well","فقط برای Hysteria / TUIC / WireGuard":"Only for Hysteria / TUIC / WireGuard","ساخت تانل":"Create tunnel","اتصال سرور خارج":"Connect the server abroad","نام تانل (اختیاری)":"Tunnel name (optional)","IP سرور ایران":"IP of the Iran server","کد اتصال (از پنل سرور ایران)":"Connection code (from the Iran panel)","اتصال":"Connect","مشخصات تانل":"Tunnel details","ویرایش تانل":"Edit tunnel","کنترل تانل":"Control","ری‌استارت":"Restart","توقف":"Stop","شروع":"Start","توقف موقت است و با «شروع» دوباره وصل می‌شود.":"Stopping is temporary; \"Start\" connects it again.","ذخیره":"Save","فقط برای نمایش است؛ اتصال تغییری نمی‌کند.":"Only the displayed name; the connection stays as it is.","روی سرور مقابل هم همین را بزنید.":"Set the same on the other server.","مالتی‌پلکسینگ (TCP Mux)":"Multiplexing (TCP Mux)","روشن":"On","خاموش (موازی)":"Off (parallel)","روی":"Set it on","هر دو سرور":"both servers","یکسان تنظیم کنید.":"the same way.","پورت‌های تانل":"Tunnel ports","مثلاً 2053":"e.g. 2053","+ افزودن":"Add","پورت را روی":"Add or remove a port on","اضافه یا حذف کنید.":"","سرور در خارج":"servers abroad","TLS · سریع":"TLS · fast","جابه‌جایی سریع بین TLS و WSS روی سرور خارج.":"Switch quickly between TLS and WSS on the server abroad.","اتصال مجدد با کد جدید":"Reconnect with a new code","کد اتصال از سرور ایران":"Connection code of the Iran server","کد اتصال (برای سرور خارج)":"Connection code (for the server abroad)","کپی کد":"Copy code","تست امنیت":"Security test","همین کد را روی ۲ یا چند سرور خارج بزنید تا Failover ضد اکسس فعال شود.":"Use the same code on two or more servers abroad for failover.","قفل IP ضد پروب (IP Lock)":"IP lock against probing","وضعیت: باز":"Status: open","مثلاً 1.2.3.4,5.6.7.8":"e.g. 1.2.3.4,5.6.7.8","قفل خودکار":"Lock automatically","ثبت دستی":"Set by hand","باز کردن":"Unlock","حذف تانل":"Delete tunnel","فقط همین تانل حذف می‌شود؛ تانل‌های دیگر و آمار مصرف باقی می‌مانند.":"Only this tunnel is deleted; other tunnels and the statistics stay.","حذف این تانل":"Delete this tunnel","در حال اجرا…":"Running…","در حال اجرا":"Running","بستن":"Close","کپی کد اتصال":"Copy connection code","تانل اسپوف":"Spoof tunnel","عبور ترافیک با بسته‌های FakeTCP، ICMP یا UDP روی هسته‌ی QUIC، و سپر ضد DPI":"Traffic in FakeTCP, ICMP or UDP packets on a QUIC core, and a shield against DPI","تانل فعال":"Active tunnels","سپر DPI":"DPI shield","خاموش":"Off","بسته‌ی جعلی و تکه‌شده":"Fake / split packets","تانل‌های اسپوف":"Spoof tunnels","سپر ضد DPI":"Anti-DPI shield","تست و عیب‌یابی":"Tests","تانل‌های اسپوف این سرور":"Spoof tunnels of this server","بدون نیاز به دامنه یا SSL · عبور ترافیک با هدر جعلی TCP / ICMP":"No domain or certificate needed · traffic with fake TCP / ICMP headers","ساخت تانل اسپوف جدید":"New spoof tunnel","ابتدا روی ایران بسازید، سپس کد را روی خارج وارد کنید":"Create it in Iran first, then enter the code abroad","سرور ایران (اسپوف)":"Iran server (spoof)","ساخت تانل Raw Socket با FakeTCP / ICMP":"Create a raw socket tunnel with FakeTCP / ICMP","سرور خارج (اسپوف)":"Server abroad (spoof)","اتصال مستقیم با کد اسپوف دریافتی از ایران":"Connect with the spoof code from Iran","پیکربندی تانل اسپوف (ایران)":"Spoof tunnel settings (Iran)","نام تانل اسپوف":"Name of the spoof tunnel","مثلاً spoof-de1":"e.g. spoof-de1","حالت جعل پکت":"Packet type","رمزنگاری Raw":"Raw cipher","احراز هویت":"Authentication","کلید امنیتی اختصاصی":"Own security key","UDP اینباند":"Inbound UDP","فوروارد UDP":"Forward UDP","ساخت تانل اسپوف":"Create spoof tunnel","اتصال سرور خارج به تانل اسپوف":"Connect the server abroad to the spoof tunnel","کد اتصال اسپوف":"Spoof connection code","مدیریت تانل اسپوف":"Spoof tunnel","تنظیمات و کنترل تانل اسپوف":"Settings and control","کنترل سرویس‌ها":"Services","تغییر نام تانل":"Rename","پورت‌های سرویس":"Service ports","ویرایش زنده موتور Raw":"Raw engine","حالت جعل":"Packet type","رمزنگاری":"Cipher","اعمال تغییرات":"Apply","چرخش کلید":"New key","قفل IP کرنلی":"IP lock in the kernel","IP سرور خارج":"IP of the server abroad","ثبت":"Set","باز":"Unlock","کپی کد اسپوف":"Copy spoof code","اتصال مجدد سرور خارج":"Reconnect the server abroad","اتصال مجدد":"Reconnect","کد اتصال اسپوف جدید":"New spoof connection code","لاگ زنده تانل اسپوف":"Live log of the spoof tunnel","حذف تانل اسپوف":"Delete spoof tunnel","فقط همین تانل اسپوف و سرویس udp2raw آن حذف می‌شود.":"Only this spoof tunnel and its udp2raw service are deleted.","حذف این تانل اسپوف":"Delete this spoof tunnel","سپر ضد DPI (NFQUEUE) فقط روی ۵ بسته اول هر اتصال خروجی TLS/WSS/Stealth عمل می‌کند و با":"The shield works only on the first 5 packets of every outgoing TLS/WSS/Stealth connection; with","کاملاً ایمن است.":"it can never block traffic.","تنظیمات سپر اسپوف ضد DPI":"Anti-DPI shield settings","مدت فعالیت: —":"Uptime: —","ایرانسل / همراه اول":"Irancell / Hamrah-e Aval","ترکیبی · aparat.com · TTL=4":"Combined · aparat.com · TTL=4","مخابرات / ADSL":"TCI / ADSL","ترکیبی · shaparak.ir · TTL=3":"Combined · shaparak.ir · TTL=3","فقط Fragment":"Fragment only","تکه‌تکه کردن SNI بدون بسته جعلی":"Splits the SNI, no fake packet","Fake TTL خالص":"Fake TTL only","بسته جعلی digikala.com · TTL=5":"Fake packet digikala.com · TTL=5","حالت عملکرد":"Mode","ترکیبی":"Combined","دامنه سفید جعلی (SNI)":"Fake allowed domain (SNI)","TTL بسته جعلی":"TTL of the fake packet","BadSum فعال":"BadSum on","پورت‌های تحت پوشش":"Covered ports","عملیات":"Action","فعال‌سازی":"Turn on","جدول زنده قوانین Netfilter (NFQUEUE #200)":"Netfilter rules, live (NFQUEUE #200)","بسته‌ها":"Packets","حجم":"Size","حالت صف":"Queue","وضعیت":"Status","لاگ سرویس DPI Spoof":"Log of the shield","تازه کردن":"Refresh","عیب‌یابی ۵ مرحله‌ای اسپوف":"Spoof check in 5 steps","بررسی کامل":"Checks","، موتور":", the engine","، تانل‌های اسپوف و سرویس":", the spoof tunnels and the service","اجرای عیب‌یابی ۵ مرحله‌ای":"Run the 5 steps","تست زنده تزریق پکت":"Live packet injection test","ارسال بسته TLS واقعی و بررسی شمارنده‌های تزریق کرنل.":"Sends a real TLS packet and reads the injection counters of the kernel.","اجرای تست تزریق زنده":"Run the injection test","خروجی تست":"Test output","پاک کردن":"Clear","یکی از تست‌های بالا را اجرا کنید…":"Run one of the tests above…","استقرار خودکار و تانل هوشمند":"Automatic setup","اتصال هم‌زمان سرور ایران و خارج با یک کلیک — بدون نیاز به کپی دستی کد":"Both servers at once with one click, no code to copy","نصب دوطرفه (SSH)":"Both servers (SSH)","آنالیز هوشمند مسیر":"Route analysis","۱. اتصال سرور ایران و خارج":"1. The two servers","آماده تست SSH":"Ready to test SSH","همین سرور = ایران":"This server = Iran","اتصال با SSH":"Over SSH","پورت SSH":"SSH port","کاربر SSH":"SSH user","رمز root سرور خارج":"Root password of the server abroad","رمز root سرور ایران":"Root password of the Iran server","رمز عبور SSH سرور مقابل":"SSH password of the other server","تست SSH":"Test SSH","برای اطمینان از دسترسی، روی «تست SSH» بزنید":"Use \"Test SSH\" to check the access","رمز SSH فقط در RAM مصرف و بلافاصله پاک می‌شود":"The password is only kept in memory and then erased","۲. نوع و تنظیمات تانل":"2. Tunnel type and settings","انتخاب خودکار بهترین پورت آزاد، حالت سرعت و امنیت دوطرفه":"Picks the best free port, speed profile and security on both sides","هوشمند":"Automatic","اسپوف":"Spoof","حالت هوشمند: مسیر ایران↔خارج را زنده تست کرده و بهترین تانل پاسخگو را خودکار روی هر دو سرور نصب می‌کند":"Automatic: tests the route and installs the tunnel that works best on both servers","حالت هوشمند: مسیر ایران↔خارج را زنده تست کرده و بهترین تانل را خودکار روی هر دو سرور نصب می‌کند":"Automatic: tests the route and installs the tunnel that works best on both servers","اسپوف: تانل Raw Socket روی هسته پرسرعت QUIC (بدون نیاز به دامنه) روی هر دو سرور":"Spoof: raw socket tunnel on a fast QUIC core, no domain needed","تانل اسپوف FakeTCP (udp2raw + QUIC) بدون نیاز به دامنه روی هر دو سرور":"FakeTCP spoof tunnel (udp2raw + QUIC), no domain needed","تانل اسپوف ICMP (مخفی داخل پینگ) روی هر دو سرور":"ICMP spoof tunnel, hidden inside pings","تانل WSS (WebSocket + TLS) با سوکت‌های موازی پرسرعت + سپر ضد DPI روی خارج":"WSS tunnel (WebSocket + TLS) with parallel sockets and the shield abroad","تانل Stealth Pro+ (Double-Nginx TLS 1.3 + Let's Encrypt) — نیازمند دامنه متصل به IP ایران":"Stealth Pro+ tunnel (double Nginx TLS 1.3 + Let's Encrypt); needs a domain on the Iran IP","تانل TLS مستقیم با سوکت‌های موازی و کمترین پینگ + سپر ضد DPI روی خارج":"Direct TLS tunnel with parallel sockets, lowest latency, and the shield abroad","اتصال SSH به سرور خارج و پیکربندی هم‌زمان هر دو سرور":"SSH to the server abroad; both are set up together","اتصال SSH به سرور ایران و پیکربندی هم‌زمان هر دو سرور":"SSH to the Iran server; both are set up together","پورت‌های سرویس (اینباند x-ui)":"Service ports (x-ui inbounds)","مثلاً 2022,2053":"e.g. 2022,2053","پورت تانل روی ایران":"Tunnel port in Iran","auto یا 443":"auto or 443","دامنه متصل به ایران (اختیاری)":"Domain on the Iran IP (optional)","فقط برای Stealth یا SSL":"Only for Stealth or SSL","سپر ضد DPI روی خارج":"Anti-DPI shield abroad","قفل IP کرنلی ضد اتک روی ایران":"IP lock in Iran","راهنمای سریع فیلدها":"Help","راهنمای سریع":"Help","پورت‌های سرویس:":"Service ports:","شماره پورت اینباندهای Xray/3x-ui سرور خارج (مثل":"ports of the Xray/3x-ui inbounds abroad (e.g.","پورت تانل:":"Tunnel port:","بگذارید تا بهترین پورت آزاد انتخاب شود.":"lets the best free port be picked.","شروع تانل خودکار روی هر دو سرور":"Set up both servers","آنالیز زنده مسیر ایران ⇄ خارج":"Live analysis of the route","استاندارد":"Standard","ایران":"Iran","خارج":"Abroad","آی‌پی سرور ایران":"IP of the Iran server","آی‌پی سرور خارج":"IP of the server abroad","دامنه (اختیاری)":"Domain (optional)","آنالیز مسیر":"Analyse","در حال آنالیز…":"Analysing…","پیشنهاد برتر":"Best choice","پکت‌لاس":"Packet loss","نوسان":"Jitter","پورت‌های سرویس (x-ui)":"Service ports (x-ui)","سپر ضد DPI خودکار":"Anti-DPI shield","کد اتصال ساخته‌شده در سرور ایران":"Connection code made on the Iran server","آماده اجرا":"Ready","ساخت روی همین سرور":"Create on this server","رتبه‌بندی ۶ روش تانل":"Ranking of the methods","برای تغییر کلیک کنید":"Select one to change","ورود به مدیریت تانل ←":"Open the tunnel","لاگ تانل":"Tunnel log","رویدادهای اتصال":"Connection events","فعالیت پنل":"Panel activity","هشدارها":"Warnings","خطاها":"Errors","جستجو در لاگ…":"Search the log…","خودکار":"Automatic","زمان":"Time","نتیجه":"Result","جزئیات":"Details","رنگ پنل":"Colours","فارسی":"فارسی","تغییر رمز پنل":"Panel password","رمز فعلی":"Current password","رمز جدید (حداقل ۸ کاراکتر)":"New password (8 characters or more)","ذخیره رمز":"Save password","اطلاعات پنل":"About the panel","کانال پشتیبانی":"Support channel","آپدیت هسته و پنل":"Update","آخرین نسخه اسکریپت و پنل از گیت‌هاب دریافت می‌شود. تانل‌ها قطع نمی‌شوند.":"Gets the newest script and panel from GitHub. Tunnels stay connected.","آپدیت اسکریپت و پنل":"Update script and panel","نمایش سرعت و پینگ (Fake Speed)":"Displayed speed and latency (Fake Speed)","ضریب افزایش سرعت نمایشی (1 تا 20x)":"Speed factor (1 to 20x)","حداقل سرعت پایه نمایشی (Mbps)":"Lowest displayed speed (Mbps)","ضریب پینگ نمایشی (0.15 تا 1.0)":"Latency factor (0.15 to 1.0)","فقط نمایش داشبورد تغییر می‌کند؛ آمار مصرف واقعی پورت‌ها دست‌نخورده می‌ماند.":"Only the live display changes; the real usage of the ports stays as it is.","ذخیره تنظیمات نمایش":"Save display settings","تأیید":"Confirm","جستجوی سریع بخش‌ها، تانل‌ها و دستورات…":"Search pages, tunnels and commands…","طلایی":"Gold","آبی":"Blue","سبز":"Green","قرمز":"Red","بنفش":"Violet","داشبورد":"Dashboard","نمای زنده‌ی سرورها و سرعت":"Servers and speed, live","مصرف پورت‌ها":"Port usage","مصرف هر اینباند، روز به روز":"Usage of every inbound, day by day","مصرف":"Usage","تانل‌ها":"Tunnels","WSS، TLS، Stealth، QUIC و KCP":"WSS, TLS, Stealth, QUIC and KCP","FakeTCP، ICMP، UDP و سپر ضد DPI":"FakeTCP, ICMP, UDP and the anti-DPI shield","نصب خودکار":"Automatic setup","ساخت تانل روی هر دو سرور و تست مسیر":"Both servers at once, and a route test","نصب":"Setup","لاگ‌ها":"Logs","لاگ تانل، قطع و وصل‌ها و فعالیت پنل":"Tunnel log, connection events and panel activity","لاگ":"Logs","تنظیمات":"Settings","رنگ، زبان، رمز و آپدیت":"Colours, language, password and updates","چیزی پیدا نشد":"Nothing found","در حال بروزرسانی":"Refreshing","همین الان":"just now","مطمئن هستید؟":"Are you sure?","بله، حذف شود":"Yes, delete","هنوز داده‌ای جمع نشده":"No data yet","اوج":"Peak","پینگ جواب نمی‌دهد":"No answer to pings","وصل شد":"Connected","قطع شد":"Disconnected","پایش شروع شد":"Monitoring started","رویدادی ثبت نشده":"No events yet","در حال اتصال":"Connecting","در حال اتصال…":"Connecting…","نمایش کمتر":"Show fewer","همه‌ی تانل‌ها":"All tunnels","پایدار":"Healthy","نیمه‌وصل":"Partly up","تانل وصل":"tunnels up","تانل به ایران":"tunnels to Iran","بدون جواب":"No answer","عالی":"Good","متوسط":"Fair","بالا":"High","هنوز تانلی ساخته نشده":"No tunnel yet","اتصال‌های باز":"Open connections","از سمت سرور ایران":"From the Iran server","ترافیک سرویس تانل؛ iptables روی این سرور در دسترس نیست":"Traffic of the tunnel service; iptables is not available here","ترافیک کل کارت شبکه":"Traffic of the whole network card","پردازنده":"CPU","حافظه":"Memory","دیسک":"Disk","بار سیستم":"Load","پنل جواب نمی‌دهد":"The panel does not answer","ارتباط با پنل قطع شد":"Lost the connection to the panel","آپلود:":"Upload:","دانلود:":"Download:","هنوز ترافیکی ثبت نشده":"No traffic recorded yet","اتصال‌های فعال":"Active connections","پورتی تعریف نشده":"No port defined","آمار دقیق مصرف هر پورت روی":"The exact usage of every port is kept on the","پنل سرور ایران":"panel of the Iran server","ثبت می‌شود. اینجا اتصال‌های باز هر پورت دیده می‌شود.":". Here you see the open connections of every port.","همه آمار مصرف پورت‌ها صفر می‌شود و قابل برگشت نیست.":"The usage of all ports is set to zero. This cannot be undone.","صفر کردن آمار؟":"Reset the statistics?","بله، صفر شود":"Yes, reset","در حالت Stealth فقط گواهی معتبر Let's Encrypt مجاز است":"Stealth only allows a Let's Encrypt certificate","نصب نشده":"none","کاربر":"User","پورت پنل":"Panel port","نسخه":"Version","نام":"Name","روش":"Method","پورت‌های اینباند":"Inbound ports","دامنه / SNI":"Domain / SNI","گواهی SSL":"Certificate","سرورهای خارج متصل":"Connected servers abroad","فعال":"On","غیرفعال":"Off","متصل":"Connected","متصل و پایدار":"Connected","موتور Raw":"Raw engine","پینگ / کاربران":"Latency / users","تانل جدید":"New tunnel","اتصال به یک سرور دیگر":"Connect another server","وضعیت:":"Status:","حذف":"Remove","انجام شد":"Done","انجام نشد":"Failed","خطا در ارتباط با پنل":"Could not reach the panel","پورت نامعتبر است":"Invalid port","نام نامعتبر است":"Invalid name","IP و کد اتصال را وارد کنید":"Enter the IP and the connection code","کپی شد":"Copied","مسیر تانل فقط روی IP سرورهای خارج فعلی قفل شود؟":"Allow only the servers abroad that are connected now?","حداقل یک IP وارد کنید":"Enter at least one IP","مسیر تانل فقط برای IPهای واردشده باز باشد؟":"Allow only the IPs you entered?","قفل IP برداشته شود؟":"Remove the IP lock?","تانل ری‌استارت شود؟":"Restart the tunnel?","تانل متوقف شود؟ همه کاربران قطع می‌شوند.":"Stop the tunnel? All its users are disconnected.","تانل اسپوف ری‌استارت شود؟":"Restart the spoof tunnel?","تانل اسپوف متوقف شود؟":"Stop the spoof tunnel?","اسپوف فعال است":"Spoof is on","تانل اسپوف وصل نیست":"Spoof tunnel is not connected","هنوز تانل اسپوفی ندارید":"No spoof tunnel yet","قانون فعالی ثبت نشده":"No active rule","پروفایل انتخاب شد":"Profile selected","کلید امنیتی جدید ساخته شود؟":"Make a new security key?","چرخش کلید امنیتی؟":"New security key?","بله، بساز":"Yes, make it","تانل اسپوف دوباره وصل شود؟":"Reconnect the spoof tunnel?","پورت تانل اسپوف در کرنل فقط برای IP سرور خارج متصل باز بماند؟":"Keep the port open only for the connected server abroad?","پورت تانل اسپوف فقط برای IPهای واردشده باز باشد؟":"Keep the port open only for the IPs you entered?","قفل کرنل IP برداشته شود؟":"Remove the IP lock?","حذف تانل اسپوف؟":"Delete the spoof tunnel?","سپر DPI Spoof غیرفعال شود؟":"Turn the shield off?","در حال اجرای عیب‌یابی…":"Checking…","عیب‌یابی انجام شد":"Check finished","خطا در تست":"The test failed","در حال ارسال بسته آزمایشی TLS…":"Sending a TLS test packet…","تزریق پکت تأیید شد":"Injection confirmed","نتیجه را ببینید":"See the result","لاگی ثبت نشده":"No log yet","نام تانل را درست وارد کنید":"Enter a valid tunnel name","تانلی با این نام وجود دارد":"A tunnel with this name exists","پورت تانل نامعتبر است":"Invalid tunnel port","پورت‌های سرویس را درست وارد کنید":"Enter valid service ports","پورت‌های سرویس را وارد کنید":"Enter the service ports","کلید اختصاصی باید ۶ تا ۳۲ کاراکتر باشد":"The key must have 6 to 32 characters","IP سرور ایران و کد اسپوف را وارد کنید":"Enter the Iran IP and the spoof code","این سرور خارج به تانل اسپوف ایران وصل شود؟":"Connect this server to the spoof tunnel in Iran?","دامنه / SNI را وارد کنید":"Enter the domain / SNI","این سرور به سرور ایران وصل شود؟":"Connect this server to the Iran server?","اسکریپت و پنل آپدیت شود؟ تانل‌ها قطع نمی‌شوند.":"Update the script and the panel? Tunnels stay connected.","خطا":"Error","سپر DPI Spoof نیز فعال شد":"The shield was turned on too","سپر DPI فعال نشد":"The shield was not turned on","ورود به پنل":"Sign in","خروج":"Sign out","ری‌استارت تانل":"Tunnel restarted","توقف تانل":"Tunnel stopped","شروع تانل":"Tunnel started","تغییر حالت سرعت":"Speed profile","افزودن پورت":"Port added","حذف پورت":"Port removed","تغییر روش":"Method changed","تغییر رمز":"Password changed","ساخت تانل ایران":"Iran tunnel","آپدیت":"Update","تنظیم نمایش سرعت":"Displayed speed","قفل IP":"IP lock","تنظیم قفل IP":"IP lock set","تغییر TCP Mux":"TCP Mux changed","تنظیم سپر DPI":"Shield settings","تست اسپوف":"Spoof test","تست تزریق پکت":"Injection test","ویرایش موتور Raw":"Raw engine edited","چرخش کلید اسپوف":"New spoof key","آنالیز هوشمند":"Route analysis","نصب دوطرفه SSH":"Both servers over SSH","موفق":"OK","ناموفق":"failed","فعالیتی ثبت نشده":"No activity yet","موردی یافت نشد":"Nothing found","رمز جدید حداقل ۸ کاراکتر":"The new password needs 8 characters or more","آی‌پی سرور مقابل و رمز SSH را وارد کنید":"Enter the IP and the SSH password of the other server","SSH متصل":"SSH works","خطای SSH":"SSH error","اتصال SSH برقرار شد":"SSH connection works","اتصال SSH ناموفق":"SSH connection failed","آی‌پی هر دو سرور ایران و خارج را وارد کنید":"Enter the IPs of both servers","رمز SSH سرور مقابل را وارد کنید":"Enter the SSH password of the other server","برای Stealth Pro+ دامنه را وارد کنید":"Stealth Pro+ needs a domain","نام تانل نامعتبر است":"Invalid tunnel name","تأیید نصب خودکار هر دو سرور":"Set up both servers?","بله، شروع کن":"Yes, start","خطا در شروع نصب":"Could not start","تنظیمات برنده به نصب دوطرفه منتقل شد":"Settings copied to the setup of both servers","آی‌پی سرور خارج را وارد کنید":"Enter the IP of the server abroad","آی‌پی سرور ایران را وارد کنید":"Enter the IP of the Iran server","خطا در آنالیز":"Analysis failed","آنالیز هوشمند کامل شد":"Analysis finished","وضعیت مسیر:":"Route:","نیازمند دامنه/پینگ":"needs a domain / ping","برای تانل FakeTCP نیازی به سپر NFQUEUE نیست.":"FakeTCP does not need the shield.","ابتدا آنالیز هوشمند را اجرا کنید":"Run the analysis first","ابتدا دامنه متصل به IP ایران را وارد کنید":"Enter the domain of the Iran server first","کد اتصال دریافتی از ایران را وارد کنید":"Enter the connection code from Iran","بدون پاسخ":"no answer","یک عملیات دیگر در حال اجراست":"Another task is running","یک عملیات دیگر در حال اجراست؛ صبر کنید تمام شود":"Another task is running; wait until it is finished","ساخت تانل اسپوف سرور ایران":"Spoof tunnel on the Iran server","ساخت تانل سرور ایران":"Tunnel on the Iran server","آی‌پی سرور مقابل نامعتبر است":"Invalid IP of the other server","آی‌پی سرور مقابل نامعتبر است (مثلاً 91.107.x.x)":"Invalid IP of the other server (e.g. 91.107.x.x)","پورت، نام کاربری یا رمز SSH نامعتبر است":"Invalid SSH port, user or password","موتور deploy نصب نیست؛ یک بار over-tun panel-refresh بزنید":"The setup engine is missing; run over-tun panel-refresh once","موتور deploy نصب نیست؛ over-tun panel-refresh اجرا کنید":"The setup engine is missing; run over-tun panel-refresh","نقش سرور نامعتبر است":"Invalid server role","آی‌پی سرور ایران و خارج را درست وارد کنید":"Enter valid IPs for both servers","مشخصات SSH سرور مقابل را کامل وارد کنید":"Enter the SSH details of the other server","نوع تانل نامعتبر است":"Invalid tunnel type","پورت‌های سرویس (مثل 2022,2053) را درست وارد کنید":"Enter valid service ports (e.g. 2022,2053)","تانلی با این نام روی این سرور وجود دارد":"A tunnel with this name exists on this server","تانل خودکار دوطرفه (ایران + خارج با SSH)":"Setup of both servers (Iran + abroad over SSH)","هیچ پاسخ ICMP یا TCP از سرور مقابل دریافت نشد (احتمال فیلتر بودن IP یا فایروال بسته)":"No ICMP or TCP answer from the other server (its IP may be blocked, or a firewall is closed)","تانل اسپوف FakeTCP (udp2raw + QUIC)":"FakeTCP spoof tunnel (udp2raw + QUIC)","تانل اسپوف ICMP (udp2raw + QUIC)":"ICMP spoof tunnel (udp2raw + QUIC)","بدون دامنه":"no domain","ضد پکت‌لاس":"resists loss","پینگ ICMP روی این مسیر کاملاً باز است؛ گزینه طلایی برای دور زدن محدودیت شدید روی پورت‌های TCP.":"Pings pass on this route; a very good way around strict limits on TCP ports.","پینگ ICMP به سرور مقابل بسته است (100% Loss)؛ بنابراین تانل ICMP روی این مسیر جواب نمی‌دهد.":"Pings do not pass (100% loss), so an ICMP tunnel does not work here.","اسپوف ICMP":"ICMP spoof","پینگ باز":"ping open","پینگ بسته":"ping closed","دامنه وارد نشده؛ برای Stealth Pro+ نیاز به یک دامنه با رکورد A متصل به IP سرور ایران دارید.":"No domain given; Stealth Pro+ needs a domain with an A record to the Iran server.","پورت 80 روی سرور ایران توسط برنامه دیگری اشغال است؛ برای Let's Encrypt باید آزاد باشد.":"Port 80 on the Iran server is in use; Let's Encrypt needs it free.","ضد پروب A+":"resists probing","نیازمند دامنه":"needs a domain","پایدار، پرسرعت و سازگار با اکثر اینترنت‌های ایران بدون نیاز به دامنه":"Stable, fast and fits most connections in Iran, no domain needed","پایدار، پرسرعت و سازگار با اکثر اینترنت‌های ایران بدون نیاز به دامنه؛ همراه با سپر ضد DPI (Fake ClientHello + SNI Fragment) روی سرور خارج.":"Stable, fast and fits most connections in Iran, no domain needed; with the shield (Fake ClientHello + SNI fragment) on the server abroad.","پیشنهادی عمومی":"good for most","سازگار با ایران":"fits Iran","سپر DPI آماده":"shield ready","TLS مستقیم (کمترین پینگ)":"Direct TLS (lowest latency)","حذف کامل سربار WebSocket و کمترین تأخیر ممکن روی مسیرهای کاملاً تمیز و بدون پکت‌لاس.":"No WebSocket overhead; the lowest latency on clean routes without loss.","کمترین پینگ":"lowest latency","حداکثر سرعت":"top speed","بدون بایت 0x17":"no 0x17 byte","QUIC (مبتنی بر UDP)":"QUIC (over UDP)","مناسب خطوط پرنوسان با پکت‌لاس متوسط؛ فقط در صورتی استفاده کنید که ترافیک UDP بین دو سرور باز باشد.":"For unsteady lines with some loss; only when UDP passes between the two servers.","مبتنی بر UDP":"over UDP","ضد نوسان":"resists jitter","سرور مقابل به هیچ پکت Ping و TCP جواب نداد؛ از صحت IP و باز بودن فایروال مطمئن شوید.":"The other server answered neither ping nor TCP; check its IP and firewall.","الگوریتم BBR هنوز فعال نیست؛ هنگام ساخت تانل به‌صورت خودکار فعال می‌شود.":"BBR is not on yet; it is turned on when the tunnel is created.","ورودی نامعتبر است":"Invalid input","تانلی با این نام وجود دارد؛ نام دیگری انتخاب کنید":"A tunnel with this name exists; choose another name","حداکثر ۲۰ تانل":"20 tunnels at most","آمار مصرف صفر شد":"Statistics reset","رمز فعلی اشتباه است":"The current password is wrong","رمز جدید باید حداقل ۸ کاراکتر باشد":"The new password needs 8 characters or more","رمز پنل تغییر کرد":"Panel password changed","مقادیر نامعتبر است":"Invalid values","تنظیمات نمایش سرعت ذخیره شد":"Display settings saved","کاربرد:":"Use:","نام دلخواه برای شناسایی تانل در نقشه توپولوژی و لیست‌ها.":"any name, to recognise the tunnel on the map and in lists.","انتخاب روش:":"Method:","(پیشنهادی) سازگار و سریع؛":"(recommended) works well and is fast;","ضد پروب کامل با دامنه؛":"resists probing, needs a domain;","کمترین تأخیر.":"lowest latency.","حالت سرعت:":"Speed profile:","برای حداکثر سرعت و بافر کامل پیشنهاد می‌شود.":"is best for top speed.","پورت ارتباطی بین سرور ایران و خارج (مثل":"the port between the two servers (e.g.","یا":"or","شماره پورت اینباندهای Xray/3x-ui سرور خارج با کاما (مثل":"ports of the Xray/3x-ui inbounds abroad, with commas (e.g.","دامنه / SNI:":"Domain / SNI:","دامنه متصل به IP ایران برای گواهی Let's Encrypt.":"a domain on the Iran IP, for the Let's Encrypt certificate.","گواهی SSL:":"Certificate:","معتبر است و حساسیت DPI را کاهش می‌دهد.":"is valid and draws less attention from DPI.","سایت پوششی:":"Cover site:","در حالت Stealth روی پورت ۴۴۳ نمایش داده می‌شود.":"shown on port 443 in Stealth.","فوروارد UDP:":"Forward UDP:","فقط برای پروتکل‌های UDP مثل Hysteria2 و WireGuard.":"only for UDP protocols such as Hysteria2 and WireGuard.","نام تانل:":"Tunnel name:","خالی بگذارید تا همان نام سرور ایران ثبت شود.":"leave it empty to use the name from the Iran server.","IP ایران:":"Iran IP:","آی‌پی عمومی سرور ایران (مثل":"the public IP of the Iran server (e.g.","هم‌سطح با سرور ایران (":"the same as on the Iran server (",") انتخاب کنید.":").","کد اتصال:":"Connection code:","کد کپی‌شده از پنل سرور ایران را کامل اینجا پیست کنید.":"paste the whole code from the Iran panel.","کنترل:":"Control:","ری‌استارت، توقف موقت یا شروع مجدد سرویس تانل.":"restart, pause or start the tunnel service.","تغییر نام:":"Rename:","بدون قطع شدن کاربران، نام نمایشی تانل تغییر می‌کند.":"changes the displayed name, users stay connected.","تنظیم پروفایل کرنل و استخر اتصال برای کل سرور.":"kernel profile and connection pool for the whole server.","حتماً روی":"must be","هر دو سرور ایران و خارج یکسان":"the same on both servers","باشد.":".","پورت‌ها:":"Ports:","پورت‌های اینباند Xray را روی هر دو سرور اضافه یا حذف کنید.":"add or remove the Xray inbound ports on both servers.","روش تانل:":"Method:","اتصال مجدد:":"Reconnect:","اتصال تانل خارج با کد جدید سرور ایران.":"connect the server abroad with a new code from Iran.","برای وصل کردن سرور(های) خارج؛ روی چند سرور خارج برای Failover قابل استفاده است.":"connects servers abroad; the same code on several of them gives failover.","قفل IP:":"IP lock:","مسدود کردن تمام IPهای غیرمجاز در سطح کرنل / Nginx.":"blocks every other IP in the kernel or in Nginx.","سفید":"White","IP، نام کاربری و رمز SSH سرور مقابل را وارد کنید":"Enter the IP, user and SSH password of the other server","کلاینت openssh-client روی این سرور نصب نشد":"openssh-client could not be installed on this server","راه‌های رسیدن به سرور ایران":"Ways to the Iran server","تانل قطع شده؛ در حال پیدا کردن راه باز…":"The tunnel is cut; looking for an open way…","الان هیچ راهی باز نیست؛ خودکار دوباره تست می‌شود":"No way is open right now; it is tested again by itself","اگر این راه قطع شود، تانل خودش در حدود یک دقیقه به سریع‌ترین راه باز می‌رود":"If this way is cut, the tunnel moves to the fastest open way by itself in about a minute","انتقال خودکار خاموش است":"Automatic switching is off","در حال تست…":"Testing…","تست همه‌ی راه‌ها":"Test every way","مثل یک اتصال معمولی HTTPS":"like an ordinary HTTPS connection","TLS · پورت دوم":"TLS · second port","پورت و نام دیگر، وقتی پورت اصلی بسته شود":"another port and name, for when the main port is cut","وقتی TLS رد نشود":"for when TLS does not pass","روی UDP، وقتی TCP کند شود":"over UDP, for when TCP gets slow","روی UDP":"over UDP","هسته‌ی udp2raw":"udp2raw engine","Nginx و دامنه‌ی خودتان":"Nginx and your own domain","پورت بسته است":"the port is closed","سرور ایران رد کرد":"refused by the Iran server","وسط راه قطع می‌شود":"cut on the way","جواب نمی‌دهد":"no answer","باز است ولی داده رد نمی‌شود":"opens, but no data passes","بسته":"closed","تست نشده":"not tested","در حال استفاده":"in use","رفتن به این راه":"Take this way","برای باز شدن پورت دوم، سرور ایران را هم به همین نسخه آپدیت کنید.":"To open the second port, update the Iran server to this version too.","انتقال خودکار":"Automatic switching","هنوز تست نشده":"not tested yet","کند شد":"slow","دستی":"by hand","تست تمام شد":"Test finished","هیچ راهی باز نیست":"No way is open","پورت دوم (پشتیبان)":"Second port (backup)","راه عوض شد":"way changed","راه دوم":"second choice","روی خط مثل یک اتصال معمولی HTTPS دیده می‌شود و کمترین تأخیر را دارد. اگر این راه قطع شود، سرور خارج خودش تانل را به راه باز بعدی می‌برد.":"On the line it looks like an ordinary HTTPS connection, with the lowest latency. If this way is cut, the server abroad moves the tunnel to the next open one by itself.","خالی = همان نام سرور ایران":"Empty = same as on the Iran server","خالی = همان نام ایران":"Empty = same as on the Iran server","خالی = تولید خودکار":"Empty = generated","همین سرور = خارج":"This server = abroad","همین سرور":"This server","خالی = خودکار":"Empty = automatic","خالی = بدون دامنه":"Empty = no domain"},"rx":[["آخرین تست: (.+)","last test: $1"],["تانل به راه «(.+)» برود؟ اتصال کاربران چند ثانیه قطع می‌شود\\.","Move the tunnel to \"$1\"? Users are disconnected for a few seconds."],["(\\d+) دقیقه پیش","$1 min ago"],["(\\d+) ساعت پیش","$1 h ago"],["(\\d+) روز پیش","$1 d ago"],["(\\d+) کاربر","$1 users"],["(\\d+) اتصال","$1 connections"],["(\\d+) اتصال TCP","$1 TCP connections"],["(\\d+) پورت فعال","$1 active ports"],["از (.+)","since $1"],["(\\d+) تانل \\((.+)\\)","$1 tunnels ($2)"],["(\\d+) خارج متصل","$1 servers connected"],["تانل اسپوف «(.+)» حذف شود؟","Delete the spoof tunnel \"$1\"?"],["تانل اسپوف «(.+)» ساخته شود؟","Create the spoof tunnel \"$1\"?"],["تانل اسپوف «(.+)»","Spoof tunnel \"$1\""],["حذف تانل «(.+)»؟","Delete \"$1\"?"],["تانل «(.+)» حذف شود؟","Delete the tunnel \"$1\"?"],["تانل «(.+)» ساخته شود؟","Create the tunnel \"$1\"?"],["تانل «(.+)» دوباره وصل شود؟","Reconnect the tunnel \"$1\"?"],["تانل «(.+)»","Tunnel \"$1\""],["حالت سرعت همه تانل‌ها (.+) شود؟","Set the speed profile of all tunnels to $1?"],["مالتی‌پلکسینگ تانل(?: اسپوف)? «(.+)» (روشن|خاموش) شود؟","Multiplexing of \"$1\": $2?"],["روش تانل «(.+)» (.+) شود؟","Change the method of \"$1\" to $2?"],["پورت (\\d+) به تانل «(.+)» اضافه شود؟","Add port $1 to the tunnel \"$2\"?"],["پورت (\\d+) اضافه شود؟","Add port $1?"],["پورت (\\d+) حذف شود؟","Remove port $1?"],["حذف پورت (\\d+)؟","Remove port $1?"],["پورت (\\d+)","port $1"],["پورت 80: (.+)","Port 80: $1"],["آماده SSL","ready for SSL"],["اشغال","in use"],["پورت آزاد: :?(.+)","Free port $1"],["اینباند","inbound"],["IP همین سرور: (.+)","This server: $1"],["(\\d+) هسته · (.+)","$1 cores · $2"],["BBR (فعال|فعال‌سازی خودکار)","BBR $1"],["فعال‌سازی خودکار","turned on automatically"],["NFQUEUE (.+)","NFQUEUE $1"],["پشتیبانی می‌شود","supported"],["نامشخص","unknown"],["udp2raw نصب خودکار","udp2raw: installed when needed"],["udp2raw آماده","udp2raw ready"],["آماده","ready"],["فعال \\((.+)\\)","On ($1)"],["مدت فعالیت: (.+)","Uptime: $1"],["وضعیت:","Status:"],["قفل‌شده روی (.+)","locked to $1"],["قفل کرنل فعال روی (.+)","locked to $1"],["FRP: (فعال|خاموش) · Raw: (فعال|خاموش)","FRP: $1 · Raw: $2"],["(.+) · (\\d+) کاربر","$1 · $2 users"],["موتور Raw به (.+) تغییر یابد؟","Change the raw engine to $1?"],["سپر DPI Spoof با حالت (.+) فعال شود؟","Turn the shield on in mode $1?"],["تانل خودکار دوطرفه بین ایران \\((.+)\\) و خارج \\((.+)\\) با روش (.+) اجرا شود؟ \\(رمز SSH شما هیچ‌جا ذخیره نمی‌شود\\)","Set up a tunnel between Iran ($1) and $2 with $3? (Your SSH password is not saved anywhere.)"],["در حال تست اتصال SSH به (.+)…","Testing SSH to $1…"],["پیشنهاد سیستم: (.+)","Best choice: $1"],["پروفایل پیشنهادی: (.+)","Suggested profile: $1"],["ساخت «(.+)» روی پورت (\\d+)","Create \"$1\" on port $2"],["اتصال سرور خارج به (.+)","Connect this server to $1"],["روش «(.+)» انتخاب شد","\"$1\" selected"],["تأیید ساخت هوشمند تانل(?: اسپوف)? «(.+)»؟","Create the tunnel \"$1\"?"],["تأیید اتصال هوشمند به ایران \\((.+)\\)؟","Connect to the Iran server ($1)?"],["خطا در تست SSH: (.+)","SSH test failed: $1"],["مسیر پرنوسان/دارای پکت‌لاس \\((.+)% loss · پینگ (.+)ms · نوسان (.+)ms\\) — .+","Unsteady route ($1% loss · $2 ms · jitter $3 ms); a FakeTCP spoof tunnel is strongly advised"],["مسیر متوسط با کمی نوسان \\((.+)% loss · پینگ (.+)ms · نوسان (.+)ms\\)","Fair route with some jitter ($1% loss · $2 ms · jitter $3 ms)"],["مسیر سالم و باکیفیت \\(پکت‌لاس (.+)% · پینگ (.+)ms · نوسان (.+)ms\\)","Good route ($1% loss · $2 ms · jitter $3 ms)"],["شبیه‌سازی هدر TCP بدون نیاز به دامنه؛ .+ \\((.+) متناسب با (\\d+) هسته CPU\\)\\.","Looks like TCP, needs no domain; resists UDP limits, TCP throttling and loss ($1, chosen for $2 CPU cores)."],["دامنه (.+) به IP ایران متصل و پورت 80 آزاد است؛ .+","$1 points to the Iran server and port 80 is free; the strongest protection against probing, with double Nginx TLS 1.3 and a real cover site."],["رکورد A دامنه (.+) به IP ایران \\((.+)\\) اشاره ندارد \\(DNS فعلی: (.+)\\)\\.","The A record of $1 does not point to the Iran server $2 (now: $3)."],["یافت نشد","not found"],["رکورد A دامنه (.+) با IP سرور ایران \\((.+)\\) هم‌خوانی ندارد؛ .+","The A record of $1 does not match the Iran server ($2); correct it in your DNS for Stealth / Let's Encrypt."],["پورت تانل ایران \\((.+)\\) هنوز روی سرور ایران باز.+","The tunnel port ($1) is not open on the Iran server yet (FakeTCP does not answer normal TCP; create the Iran side first)."],["(.+) \\+ سپر DPI Spoof","$1 + DPI shield"],["(.+) \\((\\d+)/100\\)","$1 ($2/100)"],["اتصال SSH برقرار شد \\((.+) · (.+) هسته · (.+)\\)","SSH connection works ($1 · $2 cores · $3)"],["ورود با رمز روی سرور مقابل غیرفعال است .+ \\[(.*)\\]","The other server does not allow passwords (keys only): set PermitRootLogin yes and PasswordAuthentication yes there [$1]"],["خطای اجرای askpass روی این سرور: (.*)","askpass failed on this server: $1"],["احراز هویت SSH رد شد .+ \\[(.*)\\]","SSH refused the sign-in: wrong password, or root may not sign in with a password (PermitRootLogin yes) [$1]"],["پورت SSH \\((.+)\\) روی (.+) بسته است .+","SSH port $1 on $2 is closed (connection refused)"],["ارتباط با (.+) برقرار نشد .+","No answer from $1 (timeout or firewall)"],["خطای اتصال SSH: (.+)","SSH error: $1"],["کاربر «(.+)» دسترسی root ندارد \\((.+)\\).+","User \"$1\" has no root rights ($2). Sign in as root."]]};
 const ENR=EN.rx.map(([a,b])=>[new RegExp('^'+a+'$','s'),b]),ISFA=/[\u0600-\u06ff]/,ENC=new Map();
 function tr(s){
  if(FA||!s||!ISFA.test(s))return s;
@@ -6067,7 +6529,7 @@ const ago=t=>{const s=Math.max(0,Date.now()/1000-t);return s<60?'همین الا
 const tfa=t=>new Date(t*1000).toLocaleString(LOC,{dateStyle:'short',timeStyle:'short'});
 const hm=t=>new Date(t*1000).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
 const MODEN={medium:'Medium',turbo:'Turbo',advanced:'Advanced'};
-const proto=t=>t.transport=='faketcp'?({faketcp:'FakeTCP',icmp:'ICMP',udp:'UDP'}[t.rawmode]||'FakeTCP'):({wss:'WSS',tls:'TLS',stealth:'Stealth',quic:'QUIC',kcp:'KCP'}[t.transport]||t.transport.toUpperCase());
+const proto=t=>t.now?t.now.replace(' (second port)',' ·2'):t.transport=='faketcp'?({faketcp:'FakeTCP',icmp:'ICMP',udp:'UDP'}[t.rawmode]||'FakeTCP'):({wss:'WSS',tls:'TLS',stealth:'Stealth',quic:'QUIC',kcp:'KCP'}[t.transport]||t.transport.toUpperCase());
 
 /* ---------- questions and notices ---------- */
 function ask(msg,o={}){return new Promise(res=>{const m=$('mdl'),b=$('mdlBox');
@@ -6144,7 +6606,7 @@ pickSeg('unitSeg',UNIT,v=>{UNIT=v;keep.set('ot-unit',v);MAPKEY='';if(ST)render(S
 if(window.ResizeObserver)new ResizeObserver(()=>{redraw();drawDays()}).observe(document.querySelector('.wrap'));
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{redraw();drawDays()});
 
-const EVN={up:['وصل شد','var(--ok)'],down:['قطع شد','var(--bad)'],start:['پایش شروع شد','var(--g2)']};
+const EVN={up:['وصل شد','var(--ok)'],down:['قطع شد','var(--bad)'],start:['پایش شروع شد','var(--g2)'],path:['راه عوض شد','var(--g2)']};
 function evHtml(list){return list.length?list.map(([t,k,n])=>{const e=EVN[k]||[k,'var(--mu)'];return`<li><span class="ev"><i style="background:${e[1]}"></i><span>${e[0]}</span>${n?`<span class="chip">${esc(n)}</span>`:''}</span><span class="mu small" title="${tfa(t)}">${ago(t)}</span></li>`}).join(''):'<li class="empty">رویدادی ثبت نشده</li>'}
 
 /* ---------- the live map: one line pair per tunnel, its pace follows the real speed ---------- */
@@ -6155,7 +6617,7 @@ function drawMap(d){
  const all=d.tunnels||[],lim=8;let ts=all;
  if(all.length>lim&&!MAPALL)ts=[...all].sort((a,b)=>(b.dl||0)+(b.ul||0)-(a.dl||0)-(a.ul||0)).slice(0,lim-1).sort((a,b)=>all.indexOf(a)-all.indexOf(b));
  if(all.length>lim&&!MAPALL&&MAPKEY&&WIRES._n==all.length&&all.every(t=>true)){const ids=WIRES._ids||[];if(ids.every(i=>all.some(t=>t.id==i)))ts=ids.map(i=>all.find(t=>t.id==i))}
- const key=JSON.stringify([ts.map(t=>[t.id,t.name,t.transport,t.rawmode,t.tport,t.up,t.active]),all.length,MAPALL,UNIT,d.role]);
+ const key=JSON.stringify([ts.map(t=>[t.id,t.name,t.transport,t.rawmode,t.tport,t.up,t.active,t.now]),all.length,MAPALL,UNIT,d.role]);
  $('hubRole').textContent=d.role=='kharej'?'سرور خارج':'سرور ایران';$('hubIp').textContent=d.local_ip||'';
  if(key!=MAPKEY){MAPKEY=key;const P=$('peers');P.className='peers'+(ts.length>4?' many':'');
   P.innerHTML=ts.map(t=>`<button class="peer" data-t="${t.id}"><span class="p1"><span class="dot ${t.up?'ok':t.active?'idle':'bad'}"></span><b>${esc(t.name)}</b><span class="mono"></span><span class="tag${t.transport=='faketcp'?' v':''}">${proto(t)}</span></span><span class="p2">${t.up?'<span class="m num"></span><span class="d num"></span><span class="u num"></span><span class="c"></span>':`<span class="mu">${t.active?'در حال اتصال':'خاموش'}</span>`}</span></button>`).join('')+(all.length>lim?`<button class="small more" id="mapMore">${MAPALL?'نمایش کمتر':'همه‌ی تانل‌ها'}</button>`:'');
@@ -6230,6 +6692,24 @@ async function tick(){
  setTimeout(tick,PAGE=='dash'?1000:3000)
 }
 
+/* ---------- ways to the Iran server (server abroad) ---------- */
+const WAY={tls:['TLS','مثل یک اتصال معمولی HTTPS'],tls2:['TLS · پورت دوم','پورت و نام دیگر، وقتی پورت اصلی بسته شود'],wss:['WSS','وقتی TLS رد نشود'],quic:['QUIC','روی UDP، وقتی TCP کند شود'],kcp:['KCP','روی UDP'],raw:['اسپوف','هسته‌ی udp2raw'],stealth:['Stealth','Nginx و دامنه‌ی خودتان']};
+const WERR={refused:'پورت بسته است',rejected:'سرور ایران رد کرد',cut:'وسط راه قطع می‌شود','no answer':'جواب نمی‌دهد','opens, no data':'باز است ولی داده رد نمی‌شود'};
+const WWHY={'no connection':'قطع شد',slow:'کند شد','by hand':'دستی'};
+let WTEST='';
+function drawPaths(t,box,run){const B=$(box),g=t&&t.guard;B.hidden=!g;if(!g)return;
+ const ids=g.ways.length?g.ways:[...new Set([g.base,'tls','tls2','wss','quic'])].filter(w=>g.base=='stealth'?w=='stealth':g.base=='raw'?w=='raw'||w=='tls2':!(w=='quic'&&g.base=='kcp')).map(id=>({id})),mx=Math.max(1,...ids.map(w=>w.mbps||0)),busy=WTEST==t.id,some=ids.some(w=>w.ok);
+ const port=w=>w=='tls2'?g.bport:t.tport;
+ B.innerHTML=`<div class="ch"><div><h2>راه‌های رسیدن به سرور ایران</h2><div class="mu small">${g.state=='searching'?'تانل قطع شده؛ در حال پیدا کردن راه باز…':g.state=='none'?'الان هیچ راهی باز نیست؛ خودکار دوباره تست می‌شود':g.auto?'اگر این راه قطع شود، تانل خودش در حدود یک دقیقه به سریع‌ترین راه باز می‌رود':'انتقال خودکار خاموش است'}</div></div><button class="gold" ${busy?'disabled':''} data-pt>${busy?'در حال تست…':'تست همه‌ی راه‌ها'}</button></div>
+ <div class="ways">${ids.map(w=>{const n=WAY[w.id]||[w.id,''],on=g.now==w.id,tested=w.ok!=null;return`<div class="way${on?' on':''}"><span class="dot ${!tested?(on&&t.up?'ok':''):w.ok?'ok':'bad'}"></span><div class="wn"><b>${n[0]}</b><span class="mu small">${tested&&!w.ok?(WERR[w.err]||WERR['no answer']):n[1]}</span></div><span class="chip num">${port(w.id)||''}</span><div class="wm">${w.ok?`<span class="num">${w.ms} ms</span><div class="meter"><i style="width:${Math.max(3,(w.mbps||0)/mx*100).toFixed(0)}%"></i></div><span class="num">${w.mbps>=100?Math.round(w.mbps):w.mbps} Mbps</span>`:`<span class="mu small">${tested?'بسته':'تست نشده'}</span>`}</div>${on?'<span class="chip hl wa">در حال استفاده</span>':`<button class="small wa" data-w="${w.id}">رفتن به این راه</button>`}</div>`}).join('')}</div>
+ ${some&&ids.some(w=>w.id=='tls2'&&w.ok===false)?'<div class="mh" style="margin-top:10px">برای باز شدن پورت دوم، سرور ایران را هم به همین نسخه آپدیت کنید.</div>':''}
+ <div class="wf"><div class="row"><span class="small">انتقال خودکار</span><div class="seg" data-wa><button data-v="on" class="${g.auto?'on':''}">روشن</button><button data-v="off" class="${g.auto?'':'on'}">خاموش</button></div></div><span class="mu small">${g.tested?'آخرین تست: '+ago(g.tested):'هنوز تست نشده'}</span></div>
+ ${g.moves.length?`<ul class="tl wmv">${g.moves.map(([a,f,o,y])=>`<li><span class="ev"><i style="background:var(--g2)"></i><span class="num">${esc(f)} → ${esc(o)}</span><span class="chip">${WWHY[y]||esc(y)}</span></span><span class="mu small" title="${tfa(a)}">${ago(a)}</span></li>`).join('')}</ul>`:''}`;
+ B.querySelector('[data-pt]').onclick=async()=>{WTEST=t.id;drawPaths(t,box,run);try{const d=await post('api/manage',{action:'paths',args:[],tid:t.id});toast(d.ok?'تست تمام شد':'هیچ راهی باز نیست')}catch(e){if(e!==0)toast('خطا در ارتباط با پنل')}WTEST='';run.load()};
+ B.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>run.act('path',[b.dataset.w==g.base?'base':b.dataset.w],'تانل به راه «'+(WAY[b.dataset.w]||[b.dataset.w])[0]+'» برود؟ اتصال کاربران چند ثانیه قطع می‌شود.'));
+ B.querySelectorAll('[data-wa] button').forEach(b=>b.onclick=()=>{if((b.dataset.v=='on')!=g.auto)run.act('auto',[b.dataset.v])})}
+setInterval(()=>{if(PAGE=='tunnel'&&!WTEST&&!document.hidden&&!document.body.classList.contains('busy')&&!document.querySelector('.modal.show')){const t=CFG&&!NEWMODE&&curT();if(t&&t.guard&&!/^(INPUT|TEXTAREA)$/.test((document.activeElement||{}).tagName||''))loadCfg()}},12000);
+
 /* ---------- traffic ---------- */
 let TR=null,dayGeo=null;
 async function loadTraffic(){try{TR=await getJSON('api/traffic')}catch(e){return}
@@ -6293,7 +6773,8 @@ function renderTun(){const c=CFG;if(!c)return;const stds=c.tunnels.filter(t=>t.t
  const t=curT();if(!t||showNew)return;
  document.querySelectorAll('.ir-only').forEach(e=>e.style.display=t.role=='iran'?'':'none');document.querySelectorAll('.kh-only').forEach(e=>e.style.display=t.role=='kharej'?'':'none');
  $('tHead').textContent='تانل «'+t.name+'»';$('tRole').textContent=t.role=='iran'?'سرور ایران':'سرور خارج';
- $('tInfo').innerHTML=`<dt>نام</dt><dd>${esc(t.name)}</dd><dt>وضعیت</dt><dd style="color:${t.up?'var(--ok)':'var(--bad)'}">${t.up?'متصل':t.active?'در حال اتصال':'خاموش'}</dd><dt>روش</dt><dd>${t.transport.toUpperCase()}</dd><dt>پورت تانل</dt><dd class="num">${t.tport}</dd><dt>حالت سرعت</dt><dd>${MODEN[c.mode]||c.mode}</dd><dt>پورت‌های اینباند</dt><dd class="num">${t.ports.join(' , ')||'—'}</dd>${t.sni?`<dt>دامنه / SNI</dt><dd class="num">${esc(t.sni)}</dd>`:''}<dt>گواهی SSL</dt><dd>${t.certmode=='le'?'<span style="color:var(--ok)">Let\'s Encrypt</span>':'خودامضا'}</dd>${t.role=='kharej'&&t.peer?`<dt>سرور ایران</dt><dd class="num">${esc(t.peer)}</dd>`:''}${t.role=='iran'?`<dt>سرورهای خارج متصل</dt><dd class="num">${t.peers.length?t.peers.map(esc).join(' , '):'—'}</dd>`:''}<dt>UDP</dt><dd>${t.udp?'فعال':'غیرفعال'}</dd>`;
+ $('tInfo').innerHTML=`<dt>نام</dt><dd>${esc(t.name)}</dd><dt>وضعیت</dt><dd style="color:${t.up?'var(--ok)':'var(--bad)'}">${t.up?'متصل':t.active?'در حال اتصال':'خاموش'}</dd><dt>روش</dt><dd>${t.transport.toUpperCase()}</dd><dt>پورت تانل</dt><dd class="num">${t.tport}</dd>${t.bport?`<dt>پورت دوم (پشتیبان)</dt><dd class="num">${t.bport}</dd>`:''}<dt>حالت سرعت</dt><dd>${MODEN[c.mode]||c.mode}</dd><dt>پورت‌های اینباند</dt><dd class="num">${t.ports.join(' , ')||'—'}</dd>${t.sni?`<dt>دامنه / SNI</dt><dd class="num">${esc(t.sni)}</dd>`:''}<dt>گواهی SSL</dt><dd>${t.certmode=='le'?'<span style="color:var(--ok)">Let\'s Encrypt</span>':'خودامضا'}</dd>${t.role=='kharej'&&t.peer?`<dt>سرور ایران</dt><dd class="num">${esc(t.peer)}</dd>`:''}${t.role=='iran'?`<dt>سرورهای خارج متصل</dt><dd class="num">${t.peers.length?t.peers.map(esc).join(' , '):'—'}</dd>`:''}<dt>UDP</dt><dd>${t.udp?'فعال':'غیرفعال'}</dd>`;
+ drawPaths(t,'pathBox',{act,load:loadCfg});
  if(document.activeElement!=$('rnIn'))$('rnIn').value=t.name;
  document.querySelectorAll('#segMode button').forEach(b=>b.classList.toggle('on',b.dataset.v==c.mode));
  document.querySelectorAll('#segMux button').forEach(b=>b.classList.toggle('on',b.dataset.v==(t.mux?'on':'off')));
@@ -6368,6 +6849,7 @@ function renderSpoofTuns(){if(!SP)return;const ts=SP.tunnels;
  $('spTHead').textContent='تانل اسپوف «'+t.name+'»';$('spTRole').textContent=t.role=='iran'?'سرور ایران':'سرور خارج';
  $('spLedFrp').className='hled'+(t.active?' ok':'');$('spLedRaw').className='hled'+(t.raw_active?' ok':'');
  $('spTInfo').innerHTML=`<dt>نام</dt><dd>${esc(t.name)}</dd><dt>وضعیت</dt><dd style="color:${t.up&&t.raw_active?'var(--ok)':'var(--bad)'}">${t.up&&t.raw_active?'متصل و پایدار':t.active?'در حال اتصال…':'خاموش'}</dd><dt>موتور Raw</dt><dd><span class="chip spbadge">${esc(t.rawmode.toUpperCase())}</span> · ${esc(t.rawcipher.toUpperCase())} · ${esc(t.rawauth.toUpperCase())}</dd><dt>پورت تانل</dt><dd class="num">${t.tport}</dd><dt>پورت‌های سرویس</dt><dd class="num">${t.ports.join(' , ')||'—'}</dd><dt>پینگ / کاربران</dt><dd class="num">${t.lat!=null?t.lat+' ms':'—'} · ${t.users||0} کاربر</dd>${t.role=='kharej'&&t.peer?`<dt>سرور ایران</dt><dd class="num">${esc(t.peer)}</dd>`:''}${t.role=='iran'?`<dt>سرورهای خارج متصل</dt><dd class="num">${t.peers.length?t.peers.map(esc).join(' , '):'—'}</dd>`:''}<dt>UDP اینباند</dt><dd>${t.udp?'فعال':'غیرفعال'}</dd>`;
+ drawPaths(t,'spPathBox',{act:spAct,load:loadSpoof});
  document.querySelectorAll('.sp-ir-only').forEach(e=>e.style.display=t.role=='iran'?'':'none');
  document.querySelectorAll('.sp-kh-only').forEach(e=>e.style.display=t.role=='kharej'?'':'none');
  if(document.activeElement!=$('spRnIn'))$('spRnIn').value=t.name;
@@ -7096,8 +7578,8 @@ migrate_conf() {
     if grep -qE '^transport\.heartbeatInterval = (10|30)$' $FRP_CONF; then
       sed -i 's/^transport\.heartbeatInterval = .*/transport.heartbeatInterval = 15/' $FRP_CONF; ch=1
     fi
-    if grep -qE '^transport\.heartbeatTimeout = (30|40|90)$' $FRP_CONF; then
-      sed -i 's/^transport\.heartbeatTimeout = .*/transport.heartbeatTimeout = 120/' $FRP_CONF; ch=1
+    if grep -qE '^transport\.heartbeatTimeout = (30|40|90|120)$' $FRP_CONF; then
+      sed -i 's/^transport\.heartbeatTimeout = .*/transport.heartbeatTimeout = 60/' $FRP_CONF; ch=1
     fi
     if grep -q '^transport\.dialServerTimeout = 10$' $FRP_CONF; then
       sed -i 's/^transport\.dialServerTimeout = 10$/transport.dialServerTimeout = 15/' $FRP_CONF; ch=1
@@ -7107,6 +7589,21 @@ migrate_conf() {
     fi
     if [[ $role_t == kharej && $tr_t == tls ]] && ! grep -q '^transport\.tls\.disableCustomTLSFirstByte' $FRP_CONF; then
       sed -i '/^transport\.tls\.enable = true/a transport.tls.disableCustomTLSFirstByte = true' $FRP_CONF; ch=1
+    fi
+    # v7.1: the Iran server gets a second door (port and name) and takes QUIC next to TLS
+    if [[ $role_t == iran && $tr_t != stealth ]]; then
+      . $CONF
+      if [[ $tr_t =~ ^(tls|wss)$ ]] && ! grep -q '^quicBindPort' $FRP_CONF && ! port_in_use "$TPORT" udp; then
+        sed -i "/^bindPort = /a quicBindPort = $TPORT\ntransport.quic.keepalivePeriod = 10\ntransport.quic.maxIdleTimeout = 60\ntransport.quic.maxIncomingStreams = 100000" $FRP_CONF; ch=1
+      fi
+      if [[ -f $TDIR/tls/ca.key && -f $TDIR/tls/srv.pem ]]; then
+        local own_sni; own_sni=$(openssl x509 -in $TDIR/tls/srv.pem -noout -subject 2>/dev/null | sed 's/.*CN *= *//')
+        [[ $own_sni =~ ^[A-Za-z0-9.-]+$ ]] && ! openssl x509 -in $TDIR/tls/srv.pem -noout -text 2>/dev/null | grep -q "DNS:$(other_name "$own_sni")" && sign_srv "$own_sni" && ch=1
+      fi
+      if [[ $tr_t == faketcp ]] && grep -q '^bindAddr = "127.0.0.1"' $FRP_CONF && [[ -f $TDIR/tls/srv.pem ]] && iptables -t raw -S PREROUTING >/dev/null 2>&1; then
+        sed -i 's/^bindAddr = "127.0.0.1"/bindAddr = "0.0.0.0"/' $FRP_CONF; ch=1
+      fi
+      [[ $ch == 1 ]] || { backup_on; [[ -s $TDIR/iplock.list ]] && apply_raw_iplock; }
     fi
     if [[ -f $SVC_FILE ]]; then
       if ! grep -q '^IPAccounting=yes' $SVC_FILE; then
@@ -7137,12 +7634,12 @@ migrate_conf() {
     fi
     if [[ $ch == 1 ]]; then
       systemctl daemon-reload
-      systemctl restart $SVC_NAME && echo "OK: tunnel $(tname $id) upgraded to v7.0"
+      systemctl restart $SVC_NAME && echo "OK: tunnel $(tname $id) upgraded to v7.1"
     fi
   done
   use_tunnel $keep
   (( $(n_tunnels) > 0 )) && apply_profile "$mode" >/dev/null
-  [[ -f /etc/systemd/system/overtun-watchdog.timer ]] && write_watchdog
+  [[ -f /etc/systemd/system/overtun-watchdog.timer ]] && { write_watchdog; write_guard; }
   write_deploy_engine
   [[ -f /etc/systemd/system/overtun-spoof.service ]] && { write_spoof_daemon; systemctl is-active --quiet overtun-spoof && systemctl restart overtun-spoof; }
   return 0
@@ -7175,13 +7672,13 @@ uninstall() {
     local tp; tp=$(tget "$id" TPORT)
     svc_off "$SVC_NAME" "$RAW_SVC"
     [[ -f $RAW_SVC_FILE ]] && cleanup_raw_rules "$tp"
-    clear_raw_iplock "$id"
+    clear_raw_iplock "$id"; backup_off
     rm -rf "$SVC_FILE" "$DROPIN_DIR" "$RAW_SVC_FILE" "$NGINX_CONF" "$NGINX_ALLOW" "$DECOY_DIR"
     hosts_unpin
   done
   rm -f /etc/nginx/conf.d/overtun-00-tune.conf
   nginx -t >/dev/null 2>&1 && systemctl reload nginx 2>/dev/null || true
-  systemctl disable --now overtun-watchdog.timer 2>/dev/null
+  systemctl disable --now overtun-watchdog.timer 2>/dev/null; remove_guard
   rm -f /etc/systemd/system/overtun-watchdog.* /usr/local/bin/overtun-watchdog.sh /usr/local/bin/overtun-spoof.py /usr/local/bin/overtun-deploy.py /usr/local/bin/overtun-askpass
   iface=$(ip route get 1.1.1.1 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p')
   if [[ -n $iface ]] && command -v iptables >/dev/null 2>&1; then
@@ -7226,7 +7723,7 @@ cli() {
       [[ $1 =~ ^(medium|turbo|advanced)$ ]] || cli_fail "mode must be medium, turbo or advanced"
       (( $(n_tunnels) > 0 )) || cli_fail "no tunnel installed"
       set_mode_all "$1" >/dev/null; echo "OK: speed mode = $1 for all tunnels (set the same on the other server)"; return 0 ;;
-    help|-h|--help) echo "usage: over-tun [-t ID|new] [list|restart|stop|start|mode M|mux on|off|spoof on|off|status [combo|fake|frag] [SNI] [TTL] [0|1]|port-add P|port-del P|method wss|tls|reconnect IP CODE|rename NAME|code|audit|iplock status|auto|off|set IPS|fakespeed on|off|setup-iran ...|setup-kharej IP CODE MODE [NAME]|remove-tunnel|update]"; return 0 ;;
+    help|-h|--help) echo "usage: over-tun [-t ID|new] [list|restart|stop|start|mode M|mux on|off|spoof on|off|status [combo|fake|frag] [SNI] [TTL] [0|1]|port-add P|port-del P|method wss|tls|paths|path base|tls|tls2|wss|quic|auto on|off|reconnect IP CODE|rename NAME|code|audit|iplock status|auto|off|set IPS|fakespeed on|off|setup-iran ...|setup-kharej IP CODE MODE [NAME]|remove-tunnel|update]"; return 0 ;;
   esac
   if [[ $want == new ]]; then
     want=$(new_tid) || cli_fail "maximum $MAX_TUN tunnels reached"
@@ -7242,7 +7739,7 @@ cli() {
     setup-spoof-iran) do_setup_spoof_iran "$@"; return $? ;;
     setup-kharej) do_setup_kharej "$@"; return $? ;;
   esac
-  if [[ $a == iplock && $1 == apply ]]; then [[ -f $CONF ]] || return 0; . $CONF; [[ $ROLE == iran ]] && apply_raw_iplock; return 0; fi
+  if [[ $a == iplock && $1 == apply ]]; then [[ -f $CONF ]] || return 0; . $CONF; [[ $ROLE == iran ]] && { backup_on; apply_raw_iplock; }; return 0; fi
   [[ -f $CONF && -f $FRP_CONF ]] || cli_fail "tunnel $want is not installed"
   . $CONF
   case $a in
@@ -7305,11 +7802,24 @@ cli() {
       [[ $PORTS == "$p" ]] && cli_fail "cannot remove the last port"
       set_env PORTS "$(echo ",$PORTS," | sed "s/,$p,/,/; s/^,//; s/,$//")"; regen_ports
       systemctl restart $SVC_NAME && echo "OK: port $p removed - remove it on the other server too" ;;
+    paths)
+      [[ $ROLE == kharej ]] || cli_fail "run this on the KHAREJ server, it tests every way to Iran from there"
+      guard test "$TID" ;;
+    path)
+      [[ $ROLE == kharej ]] || cli_fail "run this on the KHAREJ server"
+      [[ $1 =~ ^(base|tls|tls2|wss|quic|kcp|raw)$ ]] || cli_fail "usage: over-tun path base|tls|tls2|wss|quic"
+      guard use "$TID" "$1" ;;
+    auto)
+      [[ $ROLE == kharej ]] || cli_fail "run this on the KHAREJ server"
+      [[ $1 == on || $1 == off ]] || cli_fail "usage: over-tun auto on|off"
+      if [[ $1 == on ]]; then sed -i '/^AUTOSWITCH=/d' $CONF; else set_env AUTOSWITCH n; fi
+      echo "OK: automatic switching of tunnel $(tname $TID) is $1" ;;
     method)
       [[ $ROLE == kharej ]] || cli_fail "change the method on the KHAREJ server (Iran accepts both WSS and TLS)"
       [[ $1 =~ ^(wss|tls)$ ]] || cli_fail "method must be wss or tls"
       [[ $TRANSPORT =~ ^(wss|tls)$ ]] || cli_fail "current method is $TRANSPORT - cannot switch directly"
       local proto=tcp; [[ $1 == wss ]] && proto=websocket
+      [[ -n $(tget $TID PATHNOW) ]] && guard reset "$TID"
       sed -i "s/^transport.protocol = .*/transport.protocol = \"$proto\"/" $FRP_CONF
       if [[ $1 == tls ]]; then
         grep -q '^transport\.tls\.disableCustomTLSFirstByte' $FRP_CONF || sed -i '/^transport\.tls\.enable = true/a transport.tls.disableCustomTLSFirstByte = true' $FRP_CONF
@@ -7348,7 +7858,7 @@ show_header() {
   local GOLD='\033[38;5;178m' DIM='\033[2m' TG='\033[38;5;39m' id n sp
   clear
   echo -e "${GOLD}╔══════════════════════════════════════════════════════════╗${NC}"
-  echo -e "${GOLD}║     Over-Tun v7.0 Spoof Pro Studio     - Overal-Team     ║${NC}"
+  echo -e "${GOLD}║     Over-Tun v7.1 Spoof Pro Studio     - Overal-Team     ║${NC}"
   echo -e "${GOLD}║  FakeTCP · DPI Spoof Shield · Double-Nginx · High-Load   ║${NC}"
   echo -e "${GOLD}╚══════════════════════════════════════════════════════════╝${NC}"
   echo -e "${TG}  ✈ Support (Telegram): $SUPPORT_URL${NC}"
@@ -7383,6 +7893,7 @@ show_menu() {
   echo "  21) Strict Kharej IP Lock (Anti-Probe Firewall · Iran)"
   echo -e "${G}${B} ── CONTROL ──────────────────────────────────────────────${NC}"
   echo "   8) Restart a tunnel      9) Stop a tunnel     10) Start a tunnel"
+  echo "   G) Guard against cuts: test every way, automatic switching (Kharej)"
   echo -e "${G}${B} ── SPEED & DISPLAY ──────────────────────────────────────${NC}"
   echo "  11) Speed mode (Medium / Turbo / Advanced)     12) Speed test"
   echo "  16) Fake Speed settings (Panel display boost)"
@@ -7425,6 +7936,7 @@ main() {
       20) audit_menu ;;
       21) iplock_menu ;;
       a|A) smart_tunnel_menu ;;
+      g|G) guard_menu ;;
       d|D) auto_deploy_menu ;;
       s|S|22) spoof_center_menu ;;
       0|q|Q|exit) echo "Bye. Open this menu anytime with: over-tun"; exit 0 ;;
